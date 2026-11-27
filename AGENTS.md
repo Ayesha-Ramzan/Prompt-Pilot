@@ -19,6 +19,7 @@
 - Keep the runtime dependency-free with Python's standard library and plain browser JavaScript unless a requested capability requires a dependency.
 - `app.py` owns HTTP routes, provider-specific text requests (including Gemini's stateless Interactions API), OpenRouter free-model filtering, opt-in OpenRouter image generation, web search, and local context retrieval.
 - `static/index.html`, `static/app.js`, and `static/styles.css` own the interface.
+- `prompt_playbook.md` holds the prompt-engineering rules. `app.py` reads it on every Assistant request and adds the "All modes" section plus the section for the selected mode to the system prompt. Keep its `## ` headings unchanged (`All modes`, `Prompt builder`, `Image prompts`, `Text generation`). Keep the rules short and direct so small models follow them. It is shared app guidance, not private saved context, so it must never contain personal data.
 - Frontend element IDs contain hyphens. `app.js` maps them to camelCase property names. Keep this mapping in sync with every ID used through `elements`.
 - User preferences may be stored in this browser's local storage. API credentials may not.
 - Keep API errors visible in the interface and do not silently fall back to a paid model.

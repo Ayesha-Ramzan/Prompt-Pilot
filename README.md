@@ -14,6 +14,7 @@ Open <http://127.0.0.1:8765>, then open Settings and connect a provider API key.
 
 ## Features
 
+- Prompt-engineering playbook in `prompt_playbook.md` is added to every Assistant request, so every model follows the same rules; edit it to change how prompts are built
 - Prompt builder is selected by default: turn a rough idea into a copy-ready prompt with role, task, input data/context, rules, output format, quality checks, and exclusions
 - Separate text-generation and image-prompt modes
 - Reference-image camera/file attachment for image-aware prompt writing and supported image editing models

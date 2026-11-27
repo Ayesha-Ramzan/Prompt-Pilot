@@ -12,6 +12,7 @@ storedChats.sort((a, b) => (b.updated || 0) - (a.updated || 0));
 
 const state = {
   mode: "prompt",
+  output: localStorage.getItem("promptpilot.output") === "image" ? "image" : "text",
   busy: false,
   chats: storedChats,
   chatId: storedChats[0]?.id || null,
@@ -28,7 +29,7 @@ const elements = Object.fromEntries([
   "top-p", "top-p-value", "top-k", "top-k-value",
   "image-options", "image-model", "image-ratio", "voice-input", "reply-language", "reply-language-custom", "use-notes-toggle", "provider-select",
   "image-model-settings", "refresh-image-models", "image-model-state", "voice-select", "attach-image", "reference-image-input", "reference-preview", "reference-preview-image", "remove-reference",
-  "provider-help", "api-key-label", "model-price-note", "provider-key-link",
+  "provider-help", "api-key-label", "output-switch", "toggle-options", "context-meter", "context-meter-percent", "context-meter-bar", "context-meter-fill", "context-meter-detail", "model-price-note", "provider-key-link",
 ].map((id) => [id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), document.getElementById(id)]));
 
 const generationDefaults = {temperature: 0.25, thinking: "off", topP: 0.95, topK: 40};
@@ -134,7 +135,8 @@ function saveMessages() {
     title: existing?.title || firstUser.replace(/\s+/g, " ").slice(0, 54),
     pinned: Boolean(existing?.pinned),
     updated: Date.now(),
-    messages: state.messages.slice(-40).map(({ imageUrl, imageCost, referenceImage, ...message }) => message),
+    messages: state.messages.slice(-40).map(({ imageUrl, imageCost, referenceImage, ...message }) =>
+      (/^https:\/\//.test(imageUrl || "") && imageUrl.length < 2000 ? { ...message, imageUrl } : message)),
   };
   state.chatId = record.id;
   state.chats = [record, ...state.chats.filter((chat) => chat.id !== record.id)];
@@ -300,6 +302,32 @@ function renderMessages() {
     button.addEventListener("click", () => speakAnswer(Number(button.dataset.speakIndex)));
   });
   elements.conversation.scrollTop = elements.conversation.scrollHeight;
+  updateContextMeter();
+}
+
+function contextUsage(usage) {
+  const input = Number.isFinite(usage.input_tokens) ? usage.input_tokens : null;
+  const output = Number.isFinite(usage.output_tokens) ? usage.output_tokens : null;
+  const total = Number.isFinite(usage.total_tokens) ? usage.total_tokens : (input != null && output != null ? input + output : null);
+  const inputOnly = usage.context_kind === "input";
+  const windowSize = Number(usage.context_window);
+  return { used: inputOnly ? input : total, windowSize: Number.isFinite(windowSize) && windowSize > 0 ? windowSize : null, inputOnly };
+}
+
+function updateContextMeter() {
+  const last = state.messages.findLast((message) => message.role === "assistant" && message.usage);
+  const { used, windowSize, inputOnly } = last ? contextUsage(last.usage) : {};
+  const percent = used != null && windowSize ? Math.min(100, (used / windowSize) * 100) : 0;
+  const fmt = (value) => new Intl.NumberFormat().format(value);
+  const short = (value) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: value < 10000 ? 1 : 0 }).format(value);
+  elements.contextMeterFill.style.width = percent > 0 ? `max(4px, ${percent}%)` : "0";
+  elements.contextMeter.dataset.level = percent >= 90 ? "full" : percent >= 75 ? "high" : "ok";
+  elements.contextMeterBar.setAttribute("aria-valuenow", String(Math.round(percent)));
+  elements.contextMeterPercent.textContent = used != null && windowSize ? `${percent < 1 && percent > 0 ? "<1" : Math.round(percent)}%` : "—";
+  elements.contextMeterDetail.textContent = used == null ? "Shows after the first reply"
+    : windowSize ? `${fmt(used)} / ${short(windowSize)}${inputOnly ? " input" : ""} · ${short(Math.max(0, windowSize - used))} left`
+    : `${fmt(used)} tokens · limit not reported`;
+  elements.contextMeter.title = `Context window: ${elements.contextMeterDetail.textContent}`;
 }
 
 function setMode(mode) {
@@ -309,8 +337,18 @@ function setMode(mode) {
     chip.classList.toggle("selected", selected);
     chip.setAttribute("aria-pressed", String(selected));
   });
-  elements.imageOptions.classList.toggle("hidden", state.mode !== "image");
-  elements.messageInput.placeholder = state.mode === "prompt" ? "Write a rough idea. I’ll turn it into a complete prompt…" : state.mode === "image" ? "Describe the image roughly. I’ll shape the image prompt…" : "Tell me what text you want me to write or help with…";
+  const generatingImage = state.mode === "chat" && state.output === "image";
+  elements.outputSwitch.classList.toggle("hidden", state.mode !== "chat");
+  elements.outputSwitch.querySelector(`input[value="${state.output}"]`).checked = true;
+  elements.imageOptions.classList.toggle("hidden", state.mode !== "image" && !generatingImage);
+  elements.searchToggle.closest("label").classList.toggle("hidden", generatingImage);
+  elements.toggleOptions.classList.toggle("hidden", generatingImage);
+  elements.sendButton.setAttribute("aria-label", generatingImage ? "Generate image" : "Send message");
+  elements.sendButton.title = generatingImage ? "Generate image · may cost money" : "";
+  elements.messageInput.placeholder = state.mode === "prompt" ? "Write a rough idea. I’ll turn it into a complete prompt…"
+    : state.mode === "image" ? "Describe the image roughly. I’ll shape the image prompt…"
+    : generatingImage ? "Paste an image prompt. You’ll confirm before any paid generation…"
+    : "Paste a prompt or ask anything. I’ll reply directly…";
 }
 
 function safeSourceUrl(value) {
@@ -453,6 +491,44 @@ async function generateImage(index) {
   }
 }
 
+async function generateImageFromPrompt(promptText) {
+  const model = elements.imageModel.value;
+  const referenceImage = state.referenceImage;
+  if (!model) return toast("Choose an image model first", true);
+  if (referenceImage && elements.imageModel.selectedOptions[0]?.dataset.reference === "false") return toast("This image model does not support reference images. Choose one marked “reference images”.", true);
+  if (!window.confirm(`Image generation may be billed by OpenRouter. Generate with ${model} now?`)) return;
+  state.messages.push({ role: "user", content: promptText, mode: "generate-image", ...(referenceImage ? { referenceImage } : {}) });
+  elements.messageInput.value = "";
+  fitComposer();
+  saveMessages();
+  renderMessages();
+  setBusy(true, "Generating image…");
+  try {
+    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: promptText, aspect_ratio: elements.imageRatio.value, reference_image: referenceImage }) });
+    state.messages.push({ role: "assistant", content: `Image generated with ${model}.`, mode: "image-result", imageUrl: result.url, imageCost: result.cost });
+    clearReferenceImage();
+  } catch (error) {
+    state.messages.push({ role: "assistant", content: `I couldn’t generate the image. ${error.message}` });
+  } finally {
+    saveMessages();
+    renderMessages();
+    setBusy(false);
+  }
+}
+
+function setBusy(busy, label = "") {
+  state.busy = busy;
+  elements.sendButton.disabled = busy;
+  elements.busyLabel.textContent = label;
+  elements.busyState.classList.toggle("hidden", !busy);
+  if (busy) {
+    elements.chatView.classList.add("has-messages");
+    elements.conversation.scrollTop = elements.conversation.scrollHeight;
+  } else {
+    elements.messageInput.focus();
+  }
+}
+
 function startVoiceInput() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Recognition) return toast("Voice input is not supported here. Use your system keyboard’s voice typing.", true);
@@ -485,11 +561,9 @@ function formatUsage(usage) {
   const total = Number.isFinite(usage.total_tokens) ? usage.total_tokens : (input != null && output != null ? input + output : null);
   const fmt = (value) => value == null ? "not reported" : new Intl.NumberFormat().format(value);
   let text = `Tokens · input ${fmt(input)} · output ${fmt(output)} · total ${fmt(total)}`;
-  const windowSize = Number(usage.context_window);
-  if (Number.isFinite(windowSize) && windowSize > 0 && total != null) {
-    const inputOnly = usage.context_kind === "input";
-    const used = inputOnly ? input : total;
-    if (Number.isFinite(used)) {
+  const { used, windowSize, inputOnly } = contextUsage(usage);
+  if (windowSize && total != null) {
+    if (used != null) {
       text += ` · ${inputOnly ? "input context" : "context"} ${fmt(used)} / ${fmt(windowSize)} · remaining ${fmt(Math.max(0, windowSize - used))}`;
     }
   } else {
@@ -589,6 +663,10 @@ async function sendMessage() {
   const requestMode = state.mode;
   const referenceImage = state.referenceImage;
   if ((!text && !referenceImage) || state.busy) return;
+  if (state.mode === "chat" && state.output === "image") {
+    if (!text) return toast("Paste an image prompt first.", true);
+    return generateImageFromPrompt(text);
+  }
   if (referenceImage && elements.modelSelect.selectedOptions[0]?.dataset.vision === "false") return toast("The selected text model does not accept image input. Choose a vision-capable model or remove the image.", true);
   const userText = text || "Use this image as a reference and help me create a prompt for it.";
   state.messages.push({ role: "user", content: userText, mode: state.mode, ...(referenceImage ? { referenceImage } : {}) });
@@ -596,12 +674,7 @@ async function sendMessage() {
   elements.messageInput.style.height = "auto";
   saveMessages();
   renderMessages();
-  state.busy = true;
-  elements.sendButton.disabled = true;
-  elements.busyLabel.textContent = elements.searchToggle.checked ? "Searching and shaping a clear answer…" : "Shaping a clear answer…";
-  elements.busyState.classList.remove("hidden");
-  elements.chatView.classList.add("has-messages");
-  elements.conversation.scrollTop = elements.conversation.scrollHeight;
+  setBusy(true, elements.searchToggle.checked ? "Searching and shaping a clear answer…" : "Shaping a clear answer…");
   try {
     const result = await api("/api/chat", {
       method: "POST",
@@ -630,10 +703,7 @@ async function sendMessage() {
     saveMessages();
     renderMessages();
   } finally {
-    state.busy = false;
-    elements.sendButton.disabled = false;
-    elements.busyState.classList.add("hidden");
-    elements.messageInput.focus();
+    setBusy(false);
   }
 }
 
@@ -840,6 +910,11 @@ elements.temperature.addEventListener("input", () => {
 elements.topP.addEventListener("input", () => { elements.topPValue.textContent = Number(elements.topP.value).toFixed(2); });
 elements.topK.addEventListener("input", () => { elements.topKValue.textContent = elements.topK.value; });
 document.querySelectorAll(".mode-chip").forEach((chip) => chip.addEventListener("click", () => setMode(chip.dataset.mode)));
+elements.outputSwitch.addEventListener("change", (event) => {
+  state.output = event.target.value === "image" ? "image" : "text";
+  localStorage.setItem("promptpilot.output", state.output);
+  setMode("chat");
+});
 document.querySelectorAll(".suggestion").forEach((button) => button.addEventListener("click", () => {
   setMode(button.dataset.mode || "prompt");
   if (button.dataset.webSearch) elements.searchToggle.checked = true;
@@ -847,11 +922,10 @@ document.querySelectorAll(".suggestion").forEach((button) => button.addEventList
   elements.messageInput.focus();
   fitComposer();
 }));
-const optionsButton = document.getElementById("toggle-options");
 const replyOptions = document.getElementById("reply-options");
-optionsButton.addEventListener("click", () => {
+elements.toggleOptions.addEventListener("click", () => {
   replyOptions.hidden = !replyOptions.hidden;
-  optionsButton.setAttribute("aria-expanded", String(!replyOptions.hidden));
+  elements.toggleOptions.setAttribute("aria-expanded", String(!replyOptions.hidden));
 });
 elements.sendButton.addEventListener("click", sendMessage);
 elements.messageInput.addEventListener("keydown", (event) => {

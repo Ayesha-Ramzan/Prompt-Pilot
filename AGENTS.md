@@ -1,0 +1,29 @@
+# PromptPilot contributor instructions
+
+## Product requirements
+
+- This is a local-first prompt and research assistant. The default text inference path is OpenRouter free models. Do not add Ollama or another local inference path.
+- OpenRouter text requests may use `openrouter/free` or a model currently priced at zero for both prompt and completion. Recheck direct model pricing on the server before every request.
+- Text requests are restricted to OpenRouter and documented free tier Gemini and Groq models. Gemini and Groq require a key from a free account with billing disabled. Keep the model allowlists aligned with provider documentation. Do not claim arbitrary API formats are compatible.
+- Keep API keys in process memory only. Never write them to SQLite, browser storage, logs, or source files.
+- Keep API keys in a separate in-memory entry per provider so text and image routes can use their configured providers independently.
+- Keep saved context in the app's private local SQLite database. Do not expose note text, titles, or counts in the UI or API. Do not send saved context to a model unless the user turns on the per-request “Use my notes” control. Send only relevant retrieved text after opt-in and instruct the model never to disclose it.
+- Cap retrieved saved-note excerpts at 1,500 characters per request; note use always consumes provider input tokens.
+- Keep chat history in browser local storage and show it in the sidebar. Never mix saved context notes into visible chat history.
+- Never label image generation as free unless the current provider catalog proves a $0 price. Keep reference-image support tied to model capabilities and require explicit confirmation before paid image calls.
+- Web search and model calls are separate. Include source links in research replies and make the web-search choice visible to the user.
+- Preserve the bright white interface, readable contrast, keyboard-accessible controls, and small-screen layout.
+
+## Implementation
+
+- Keep the runtime dependency-free with Python's standard library and plain browser JavaScript unless a requested capability requires a dependency.
+- `app.py` owns HTTP routes, provider-specific text requests (including Gemini's stateless Interactions API), OpenRouter free-model filtering, opt-in OpenRouter image generation, web search, and local context retrieval.
+- `static/index.html`, `static/app.js`, and `static/styles.css` own the interface.
+- Frontend element IDs contain hyphens. `app.js` maps them to camelCase property names. Keep this mapping in sync with every ID used through `elements`.
+- User preferences may be stored in this browser's local storage. API credentials may not.
+- Keep API errors visible in the interface and do not silently fall back to a paid model.
+- Only make image-generation calls after the user explicitly clicks Generate and confirms that provider charges may apply.
+
+## Run locally
+
+Start with `python3 app.py` and open <http://127.0.0.1:8765>. The app binds to loopback only. Saved context is under `data/`, which is ignored by Git.

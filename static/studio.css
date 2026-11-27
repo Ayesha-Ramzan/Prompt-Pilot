@@ -1,0 +1,341 @@
+/* Prompt Studio styles. Pages are rendered with <html data-theme="sage">. */
+
+:root {
+  color-scheme: light;
+  font: 15px/1.55 system-ui,sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+.bar {
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #dfe5dd;
+  display: flex;
+  justify-content: space-between;
+  padding: 16px max(20px,calc((100vw - 1380px)/2));
+}
+a {
+  font-weight: 650;
+  text-decoration: none;
+}
+main {
+  max-width: 1420px;
+  margin: auto;
+  padding: 24px 20px 48px;
+}
+.intro {
+  margin: 0 0 22px;
+}
+h1 {
+  font: 500 clamp(38px,6vw,62px)/1.05 Georgia,serif;
+  margin: 0;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(280px, .9fr) minmax(0,1.5fr);
+  gap: 18px;
+  align-items: start;
+}
+.panel {
+  border: 1px solid #dfe5dd;
+  padding: 20px;
+  min-width: 0;
+}
+h2 {
+  font-size: 20px;
+  margin: 0 0 10px;
+}
+h3 {
+  font-size: 15px;
+  margin: 16px 0 5px;
+}
+label {
+  display: block;
+  font-weight: 620;
+  margin: 8px 0 3px;
+}
+label small {
+  font-weight: 400;
+}
+input:not([type=checkbox]),
+textarea,
+select {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  border: 1px solid #dfe5dd;
+  padding: 8px;
+}
+textarea {
+  resize: vertical;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.pair,
+#variables {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #dfe5dd;
+  padding: 8px 12px 12px;
+}
+legend {
+  font-weight: 700;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+button {
+  font: inherit;
+  font-weight: 650;
+  border: 1px solid #dfe5dd;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+:focus-visible {
+  outline: 2px solid #39864c;
+  outline-offset: 2px;
+}
+details {
+  margin-top: 12px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.estimate {
+  font-size: 13px;
+  padding: 8px;
+}
+.result {
+  min-width: 0;
+  border: 1px solid #dfe5dd;
+  padding: 12px;
+}
+.result h3 {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+.result pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  max-height: 300px;
+  overflow: auto;
+}
+.meta,
+#status {
+  font-size: 13px;
+}
+.version {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 0;
+}
+.version-actions {
+  display: flex;
+  gap: 5px;
+}
+.version-diff {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow: auto;
+  font-size: 13px;
+}
+#diagnose {
+  margin-top: 10px;
+}
+@media(max-width:780px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+@media(max-width:480px) {
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .panel {
+    padding: 14px;
+  }
+}
+.studio-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+}
+.studio-brand span {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+}
+.intro {
+  color: #1d281f;
+}
+.intro p {
+  margin: .5em 0 0;
+}
+h1 {
+  font-size: clamp(34px,5vw,54px);
+}
+select {
+  min-width: 0;
+}
+.intro {
+  background: transparent;
+  padding: 12px 0;
+}
+.intro h1 {
+  margin: 0;
+  font: 500 clamp(32px,4vw,44px)/1.12 Georgia,serif;
+  letter-spacing: -.04em;
+}
+.editor details summary {
+  cursor: pointer;
+  padding-block: 6px;
+}
+:root {
+  color: #0f1c2a;
+  background: #fff;
+  font-family: Inter,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.bar {
+  backdrop-filter: blur(10px);
+}
+html[data-theme="sage"] {
+  color: #1d2520;
+  background: #f8f5ec;
+  accent-color: #566f1c;
+  font-family: "Source Sans 3", "Source Sans Pro", Inter, system-ui, sans-serif;
+}
+html[data-theme="sage"] body {
+  background: #f8f5ec;
+}
+html[data-theme="sage"] .bar {
+  background: #f8f5ecf2;
+  border-color: #e2dccb;
+}
+html[data-theme="sage"] .studio-brand {
+  color: #1d2520;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-style: italic;
+  font-weight: 500;
+}
+html[data-theme="sage"] .studio-brand span {
+  background: linear-gradient(150deg, #566f1c, #42551a);
+  color: #fff;
+  border-radius: 4px;
+}
+html[data-theme="sage"] a {
+  color: #42551a;
+}
+html[data-theme="sage"] h1 {
+  color: #1d2520;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -.02em;
+}
+html[data-theme="sage"] h2 {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-weight: 600;
+}
+html[data-theme="sage"] :is(.intro p, .muted, small, .meta, #status) {
+  color: #4f594f;
+}
+html[data-theme="sage"] .intro {
+  border: 0;
+  border-bottom: 1px solid #cbc3ad;
+  border-radius: 0;
+  padding-bottom: 18px;
+}
+html[data-theme="sage"] .panel {
+  background: #fffdf7;
+  border-color: #e2dccb;
+  border-radius: 6px;
+  box-shadow: none;
+}
+html[data-theme="sage"] fieldset {
+  background: #f1ede1;
+  border-color: #e2dccb;
+  border-radius: 4px;
+}
+html[data-theme="sage"] legend {
+  font-variant: small-caps;
+  text-transform: lowercase;
+  letter-spacing: .1em;
+  color: #8c3520;
+}
+html[data-theme="sage"] :is(input:not([type=checkbox]), textarea, select) {
+  background: #fffdf7;
+  border-color: #cbc3ad;
+  border-radius: 3px;
+}
+html[data-theme="sage"] :is(input:not([type=checkbox]), textarea, select):focus {
+  border-color: #566f1c;
+  box-shadow: 0 0 0 3px #6b8e2340;
+  outline: none;
+}
+html[data-theme="sage"] button {
+  color: #42551a;
+  background: #fffdf7;
+  border-color: #e2dccb;
+  border-radius: 3px;
+}
+html[data-theme="sage"] button:hover {
+  background: #eef1e0;
+  border-color: #d3dbb4;
+}
+html[data-theme="sage"] button.primary {
+  background: #1d2520;
+  border-color: #1d2520;
+  color: #fff;
+}
+html[data-theme="sage"] button.primary:hover {
+  background: #42551a;
+  border-color: #42551a;
+  color: #fff;
+}
+html[data-theme="sage"] :focus-visible {
+  outline-color: #566f1c;
+}
+html[data-theme="sage"] .estimate {
+  background: #f7e8e1;
+  color: #6e2a19;
+  border-radius: 3px;
+}
+html[data-theme="sage"] .result {
+  background: #fffdf7;
+  border-color: #e2dccb;
+  border-radius: 4px;
+}
+@media (max-width: 680px) {
+  html[data-theme="sage"] .bar > a:last-child {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

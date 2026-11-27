@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" data-theme="sage">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="data:,">
+    <meta name="theme-color" content="#f8f5ec">
+    <title>PromptPilot · Your research and prompt assistant</title>
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <div class="app-shell" id="assistant">
+        <header class="topbar">
+        <a class="brand" href="/" aria-label="PromptPilot home">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span>PromptPilot</span>
+        </a>
+          <nav class="workspace-nav" aria-label="Workspace"><button id="open-chat" aria-current="page">Assistant</button><a href="/studio">Prompt Studio</a></nav>
+          <div class="topbar-actions"><span class="model-pill"><span class="model-dot"></span> <span id="model-pill-name">OpenRouter · Free models</span></span><button class="icon-button settings-button" id="top-settings" aria-label="Open settings"><span aria-hidden="true">⚙</span><span>Settings</span></button></div>
+        </header>
+      <aside class="sidebar">
+        <button class="new-chat" id="new-chat"><span aria-hidden="true">+</span> New chat</button>
+        <button class="side-link history-mobile" id="toggle-history" aria-expanded="false"><span class="side-icon">◷</span> History</button>
+        <div class="history-label">CHAT HISTORY</div>
+        <div class="history-list" id="history-list" aria-label="Chat history"></div>
+        <div class="sidebar-spacer"></div>
+        <button type="button" class="profile-row" id="edit-profile" aria-label="Edit display name" aria-expanded="false" aria-controls="profile-form" title="Edit display name">
+          <span class="avatar" id="profile-avatar" aria-hidden="true">G</span>
+          <span><strong id="profile-name" dir="auto">Guest</strong><small id="provider-status">API key needed</small></span>
+          <span aria-hidden="true" class="edit-name-icon">✎</span>
+        </button>
+        <form class="profile-form" id="profile-form" hidden>
+          <label for="sidebar-name">Display name</label>
+          <input id="sidebar-name" maxlength="60" autocomplete="nickname" placeholder="Your name" dir="auto">
+          <div><button type="submit">Save</button><button type="button" id="cancel-profile">Cancel</button></div>
+        </form>
+      </aside>
+
+      <main class="main-panel">
+
+
+        <section class="chat-view" id="chat-view">
+          <div class="welcome" id="welcome">
+            <h1>What are you working on?</h1>
+          </div>
+
+          <div class="conversation" id="conversation" aria-live="polite"></div>
+          <div class="busy-state hidden" id="busy-state"><span class="busy-orbit"><i></i><i></i><i></i></span><span id="busy-label">Working through it…</span></div>
+
+          <div class="composer-wrap">
+              <div class="mode-row" role="group" aria-label="Task mode"><button class="mode-chip" data-mode="chat"><span>◉</span> Generate text</button><button class="mode-chip selected" data-mode="prompt"><span>✳</span> Build a prompt</button><button class="mode-chip" data-mode="image"><span>▧</span> Image prompt</button></div>
+            <div class="composer" id="composer">
+
+              <div class="image-options hidden" id="image-options"><label for="image-model">Image model</label><select id="image-model"><option value="">Connect OpenRouter to load image models</option></select><label for="image-ratio">Aspect ratio</label><select id="image-ratio"><option>1:1</option><option>3:2</option><option>2:3</option><option>4:3</option><option>3:4</option><option>16:9</option><option>9:16</option><option>21:9</option></select><span>Image generation may cost money. You choose when to generate.</span></div>
+              <div class="reference-preview hidden" id="reference-preview"><img id="reference-preview-image" alt="Selected reference"><span>Reference image</span><button type="button" id="remove-reference" aria-label="Remove reference image">×</button></div>
+              <input type="file" id="reference-image-input" accept="image/png,image/jpeg,image/webp" capture="environment" hidden>
+              <textarea id="message-input" rows="1" placeholder="Write a rough idea. I’ll turn it into a complete prompt…" aria-label="Your message"></textarea>
+              <div id="reply-options" class="reply-options" hidden><label class="notes-toggle" title="When on, matching saved note text is sent to your selected model API"><input type="checkbox" id="use-notes-toggle"><span>Use my notes</span><small>off = kept local</small></label><div class="language-group"><label class="language-control" for="reply-language">Reply in<select id="reply-language"><option value="auto">Auto detect</option><option value="English">English</option><option value="Urdu">Urdu script</option><option value="Roman Urdu">Roman Urdu</option><option value="Hindi">Hindi</option><option value="Arabic">Arabic</option><option value="Punjabi">Punjabi</option><option value="Bengali">Bengali</option><option value="Spanish">Spanish</option><option value="French">French</option><option value="German">German</option><option value="Portuguese">Portuguese</option><option value="Chinese">Chinese</option><option value="Japanese">Japanese</option><option value="custom">Other language…</option></select></label><input id="reply-language-custom" class="custom-language hidden" maxlength="60" placeholder="e.g. Pashto, Swahili"></div></div>
+              <div class="composer-footer"><div class="composer-tools"><label class="search-toggle"><input type="checkbox" id="search-toggle"><span class="toggle-track"><i></i></span><span>Web search</span></label><button class="reply-options-button" id="toggle-options" type="button" aria-expanded="false" aria-controls="reply-options">Reply options</button></div><div class="composer-right"><button type="button" class="attach-image-button" id="attach-image" title="Attach a reference image" aria-label="Attach a reference image"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button><button type="button" class="voice-button" id="voice-input" title="Speak a rough idea; it will be turned into a prompt" aria-label="Speak your idea"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg></button><button class="send-button" id="send-button" aria-label="Send message">↑</button></div></div>
+            </div>
+          </div>
+          <section class="quick-starts" aria-labelledby="start-heading">
+            <h2 id="start-heading">Starting points</h2>
+            <div class="suggestion-grid">
+              <button class="suggestion" data-prompt="Help me write a strong prompt for my next project. Ask me only for details that would materially improve it."><span class="suggestion-icon mint">✳</span><span><strong>Build me a prompt</strong><small>Shape a rough idea into clear instructions</small></span><span class="suggestion-arrow">↗</span></button>
+              <button class="suggestion" data-mode="chat" data-web-search="true" data-prompt="Research this topic using current, credible sources. Compare the evidence and give me a concise answer with links."><span class="suggestion-icon peach">⌕</span><span><strong>Research a topic</strong><small>Search the web and cite what you find</small></span><span class="suggestion-arrow">↗</span></button>
+              <button class="suggestion" data-mode="image" data-prompt="Create an image prompt for this concept: "><span class="suggestion-icon blue">▧</span><span><strong>Design an image prompt</strong><small>Describe a scene or attach a reference</small></span><span class="suggestion-arrow">↗</span></button>
+              <button class="suggestion" data-mode="chat" data-prompt="Write a first draft for this: "><span class="suggestion-icon lavender">⌘</span><span><strong>Write a first draft</strong><small>Develop a message, outline, or article</small></span><span class="suggestion-arrow">↗</span></button>
+            </div>
+          </section>
+        </section>
+
+      </main>
+    </div>
+
+    <div class="home-page">
+      <header class="home-header">
+        <a class="brand" href="/" aria-label="PromptPilot home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>PromptPilot</a>
+        <nav aria-label="Workspace"><a href="/studio">Prompt Studio</a><a href="#assistant">Assistant ↗</a></nav>
+      </header>
+      <main class="home-main">
+        <section class="home-intro" aria-labelledby="home-title">
+          <div><h1 id="home-title">From rough idea<br>to <em>ready prompt.</em></h1>
+          <p>Describe what you have in mind. Shape it into instructions for writing, research, or image generation.</p>
+          <a class="home-action" href="#assistant">Open assistant <span aria-hidden="true">→</span></a></div>
+          <figure class="sample"><figcaption>Inside the prompt editor</figcaption>
+            <div class="sample-input"><b>Rough idea</b><p>“A photo for my new tea blend.”</p></div>
+            <div class="sample-output"><b>Image prompt</b><p>Photograph loose jasmine tea beside a pale ceramic cup. Use soft morning light and an overhead composition. Leave space on the right for the blend name.</p></div>
+          </figure>
+        </section>
+        <section class="home-studio"><div><h2>Prompt Studio</h2><p>Compare two models on the same prompt, test variables, and keep the version that works.</p></div><a href="/studio">Enter Studio →</a></section>
+      </main>
+    </div>
+    <div id="chat-actions" popover aria-label="Chat options">
+      <button type="button" data-action="pin">Pin</button>
+      <button type="button" data-action="rename">Rename</button>
+      <button type="button" data-action="delete">Delete</button>
+    </div>
+    <dialog id="rename-chat" aria-labelledby="rename-heading">
+      <h2 id="rename-heading">Rename chat</h2>
+      <form method="dialog">
+        <label for="chat-title">Chat name</label>
+        <input id="chat-title" required maxlength="100" autofocus>
+        <div><button value="save">Save</button><button value="cancel" formnovalidate>Cancel</button></div>
+      </form>
+    </dialog>
+    <dialog id="delete-dialog" aria-labelledby="delete-heading" aria-describedby="delete-description">
+      <h2 id="delete-heading">Delete chat?</h2>
+      <p id="delete-description"></p>
+      <form method="dialog"><button value="cancel" autofocus>Cancel</button><button value="delete" class="confirm-delete">Delete</button></form>
+    </dialog>
+    <div class="modal-backdrop hidden" id="settings-modal" role="presentation">
+      <section class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <button class="modal-close" id="close-settings" aria-label="Close settings">×</button>
+        <h2 id="settings-title">Settings</h2>
+        <div class="settings-layout">
+        <section class="settings-pane" aria-labelledby="connection-title">
+        <h3 id="connection-title">Provider connection</h3>
+        <p>Keys stay in memory until the server stops.</p>
+        <div class="setting-field provider-field"><label for="provider-select">API provider</label><select id="provider-select"><option value="openrouter">OpenRouter · free models</option><option value="google">Google Gemini · free tier</option><option value="groq">Groq · free plan</option></select><small id="provider-help">Only providers with supported free text models are listed.</small></div>
+        
+        <label class="key-label" for="api-key" id="api-key-label">OpenRouter API key</label><div class="key-input-wrap"><input id="api-key" type="password" placeholder="sk-or-v1-…" autocomplete="off"><button type="button" id="toggle-key">Show</button></div>
+        <label class="free-project-check hidden" for="free-project-confirm" id="free-project-check"><input type="checkbox" id="free-project-confirm"> My API key belongs to a free account with billing disabled.</label>
+        <div class="modal-actions"><span id="key-state" role="status" aria-live="polite">Key is not connected</span><button type="button" class="primary-button" id="save-key">Connect provider <span>↗</span></button></div>
+        <div class="connection-note"><span class="connection-icon">⌑</span><span>Your prompt is sent to the selected API service. Saved notes are sent only when “Use my notes” is enabled. Do not save passwords or other secrets in your context notes.</span></div>
+        <p class="key-link" id="provider-key-link">Get an API key at <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys ↗</a></p>
+        </section>
+        <section class="preference-stack settings-pane" aria-labelledby="preferences-title">
+          <h3 id="preferences-title">Text model</h3>
+          <div class="setting-field"><label class="visually-hidden" for="model-select">Text model</label><div class="model-select-row"><select id="model-select" aria-label="Text model"><option value="openrouter/free">OpenRouter · Free auto router</option></select><button type="button" class="refresh-models" id="refresh-models" aria-label="Refresh model names">↻</button></div><small id="model-state">Models will load after your provider key is connected.</small></div>
+          <details class="settings-group">
+            <summary>Image and voice</summary>
+            <div class="settings-group-body">
+          <div class="setting-field"><label for="image-model-settings">Image model · OpenRouter image catalog</label><div class="model-select-row"><select id="image-model-settings" aria-label="Image model"><option value="">Connect OpenRouter to load image models</option></select><button type="button" class="refresh-models" id="refresh-image-models" aria-label="Refresh image models">↻</button></div><small id="image-model-state">Image models may charge per image. No image model is assumed free.</small></div>
+          <div class="setting-field"><label for="voice-select">Voice</label><select id="voice-select" aria-label="Voice output"><option value="">Browser default voice · free</option></select><small>Browser voices run on your device when available. Microphone dictation also uses your browser.</small></div>
+            </div>
+          </details>
+          <details class="settings-group">
+            <summary>Advanced generation</summary>
+            <div class="settings-group-body">
+          <div class="setting-grid"><div class="setting-field"><label for="thinking-level">Thinking level</label><select id="thinking-level"><option value="off">Off</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select><small>Applied through API controls when supported.</small></div><div class="setting-field"><label for="temperature">Temperature <span id="temperature-value">0.25</span></label><input id="temperature" type="range" min="0" max="1" value="0.25" step="0.05"><small>Lower is steadier. Higher is more varied.</small></div></div>
+          <div class="setting-grid"><div class="setting-field"><label for="top-p">Top-P <span id="top-p-value">0.95</span></label><input id="top-p" type="range" min="0.05" max="1" value="0.95" step="0.05"><small>Sent only when the selected OpenRouter model supports it.</small></div><div class="setting-field"><label for="top-k">Top-K <span id="top-k-value">40</span></label><input id="top-k" type="range" min="1" max="100" value="40" step="1"><small>Model-specific; unsupported models ignore this control.</small></div></div>
+          <div class="setting-field"><label for="system-instructions">System instructions</label><textarea id="system-instructions" rows="4" maxlength="8000" placeholder="Add your own rules for how the assistant should answer…"></textarea><small>These instructions are added to each model request.</small></div>
+              <button type="button" class="secondary-button reset-generation" id="reset-generation">Reset generation defaults</button>
+            </div>
+          </details>
+          <div class="setting-field"><label for="display-name">Display name</label><input id="display-name" maxlength="60" autocomplete="nickname" placeholder="Your name" dir="auto"></div>
+          <div class="preference-actions">
+            <span id="model-price-note">Text model prices and availability depend on the provider.</span>
+            <button type="button" class="primary-button" id="save-preferences">Save preferences</button>
+          </div>
+        </section>
+        </div>
+      </section>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

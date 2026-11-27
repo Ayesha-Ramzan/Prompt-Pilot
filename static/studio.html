@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="sage">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Prompt Studio · PromptPilot</title>
+  <link rel="stylesheet" href="/static/studio.css">
+  <script src="/static/studio.js" defer></script>
+</head>
+<body>
+  <header class="bar"><a class="studio-brand" href="/"><span aria-hidden="true">✦</span> PromptPilot</a><a href="/#assistant">Back to assistant ↗</a></header>
+  <main>
+    <div class="intro"><h1>Prompt Studio</h1><p>Write once, compare models side by side, and save the versions that work.</p></div>
+    <div class="layout">
+      <section class="panel editor" aria-labelledby="editor-heading">
+        <h2 id="editor-heading">Prompt editor</h2>
+        <label for="prompt-title">Prompt name</label>
+        <input id="prompt-title" value="Campaign brief" maxlength="100">
+        <label for="template">Prompt template</label>
+        <textarea id="template" rows="6" maxlength="16000">Write three distinct campaign angles for {{topic}}. For each, give a headline and a one-sentence rationale. Use a practical tone for {{audience}}.</textarea>
+        <div id="variables"></div>
+        <label for="workflow">Workflow</label>
+        <select id="workflow">
+          <option value="single">Single prompt</option><option value="marketing">Marketing · brief → campaign copy</option>
+          <option value="coding">Coding · requirements → implementation plan</option><option value="legal">Legal research · issue map → research memo</option>
+          <option value="support">Support · triage → draft reply</option><option value="data">Data analysis · audit → findings</option>
+        </select>
+        <label for="context-file">Reference document <small>Optional · TXT, Markdown, CSV, JSON</small></label>
+        <input id="context-file" type="file" accept=".txt,.md,.csv,.json">
+        <label class="check"><input id="private-notes" type="checkbox"> Use my private notes for this run</label>
+        <div class="actions"><button id="save-version">Save version</button></div>
+        <details><summary>Import and export</summary><div class="actions"><button id="export-prompt">Export JSON</button><button id="export-api">Export cURL</button><button id="import-prompt">Import JSON</button><input hidden id="import-file" type="file" accept=".json"></div></details>
+        <details><summary>Version history</summary>
+        <div id="versions"></div>
+        <pre id="version-diff" class="version-diff" hidden></pre></details>
+      </section>
+      <section class="panel runs" aria-labelledby="testing-heading">
+        <h2 id="testing-heading">Model comparison</h2>
+        <p class="muted" id="connection-state"></p>
+        <div class="pair" id="model-slots">
+          <fieldset><legend>Model A</legend><label>Provider<select class="provider"></select></label><label>Model<select class="model"></select></label></fieldset>
+          <fieldset><legend>Model B</legend><label>Provider<select class="provider"></select></label><label>Model<select class="model"></select></label></fieldset>
+        </div>
+        <div class="pair settings">
+          <div><label for="format">Expected output</label><select id="format"><option value="text">Text</option><option value="json">JSON</option><option value="table">Markdown table</option></select></div>
+          <div><label for="criteria">Required keys or phrases</label><input id="criteria" placeholder="Comma separated"></div>
+        </div>
+        <button id="diagnose" type="button">Check prompt clarity</button>
+        <ul id="diagnostics" hidden></ul>
+        <details><summary>Cost calculator</summary>
+          <p class="muted">For direct providers, enter the published USD rate per million tokens for each model.</p>
+          <div class="pair">
+            <fieldset><legend>Model A rates</legend><label>Input<input id="in-a" type="number" min="0" step="any"></label><label>Output<input id="out-a" type="number" min="0" step="any"></label></fieldset>
+            <fieldset><legend>Model B rates</legend><label>Input<input id="in-b" type="number" min="0" step="any"></label><label>Output<input id="out-b" type="number" min="0" step="any"></label></fieldset>
+          </div>
+          <label for="output-budget">Estimated output tokens per model and step</label><input id="output-budget" type="number" min="1" max="100000" value="500">
+        </details>
+        <p class="estimate" id="estimate"></p>
+        <div class="actions"><button class="primary" id="run-models">Run comparison</button><button id="show-demo">Load example results</button></div>
+        <p id="status" role="status"></p>
+        <div class="pair" id="results"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

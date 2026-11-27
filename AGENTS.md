@@ -10,7 +10,7 @@
 - Keep saved context in the app's private local SQLite database. Do not expose note text, titles, or counts in the UI or API. Do not send saved context to a model unless the user turns on the per-request “Use my notes” control. Send only relevant retrieved text after opt-in and instruct the model never to disclose it.
 - Cap retrieved saved-note excerpts at 1,500 characters per request; note use always consumes provider input tokens.
 - Keep chat history in browser local storage and show it in the sidebar. Never mix saved context notes into visible chat history.
-- Never label image generation as free unless the current provider catalog proves a $0 price. Keep reference-image support tied to model capabilities and require explicit confirmation before paid image calls.
+- Image and voice generation use free models only: an OpenRouter model is listed only when its ID ends in `:free` and every live endpoint price is $0, rechecked on the server before each request. Do not trust a headline $0 price alone (some per-song music models show $0 but bill per output), so music generation stays out until a model passes this check. The browser voice is the default voice. Keep reference-image support tied to model capabilities.
 - Web search and model calls are separate. Include source links in research replies and make the web-search choice visible to the user.
 - Preserve the bright white interface, readable contrast, keyboard-accessible controls, and small-screen layout.
 
@@ -19,11 +19,15 @@
 - Keep the runtime dependency-free with Python's standard library and plain browser JavaScript unless a requested capability requires a dependency.
 - `app.py` owns HTTP routes, provider-specific text requests (including Gemini's stateless Interactions API), OpenRouter free-model filtering, opt-in OpenRouter image generation, web search, and local context retrieval.
 - `static/index.html`, `static/app.js`, and `static/styles.css` own the interface.
+- The mode tabs are docked at the bottom and the writing panel starts closed. Code that needs the textarea must call `setComposer(true)`. The dock model menu mirrors `#model-select`; call `syncDockModel()` after changing its options.
+- Prompt Studio (`static/studio.html`) is shown in an iframe inside the Assistant's main panel so both share one sidebar; `/studio` redirects there. Do not give Studio its own sidebar or top bar.
+- `static/guide.js` runs the Guide tour. When a control it explains is renamed, added, or removed, update its `steps` list. The tour only explains; it must never click controls or send requests.
 - `prompt_playbook.md` holds the prompt-engineering rules. `app.py` reads it on every Assistant request and adds the "All modes" section plus the section for the selected mode to the system prompt. Keep its `## ` headings unchanged (`All modes`, `Prompt builder`, `Image prompts`, `Text generation`). Keep the rules short and direct so small models follow them. It is shared app guidance, not private saved context, so it must never contain personal data.
 - Frontend element IDs contain hyphens. `app.js` maps them to camelCase property names. Keep this mapping in sync with every ID used through `elements`.
 - User preferences may be stored in this browser's local storage. API credentials may not.
+- Every request handler must call `request_is_local()` first, so other websites cannot use the local server.
 - Keep API errors visible in the interface and do not silently fall back to a paid model.
-- Only make image-generation calls after the user explicitly clicks Generate and confirms that provider charges may apply.
+- Only make image or voice generation calls after the user explicitly clicks Generate. Never add paid media models without also adding an explicit cost confirmation.
 
 ## Run locally
 

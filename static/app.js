@@ -12,7 +12,8 @@ storedChats.sort((a, b) => (b.updated || 0) - (a.updated || 0));
 
 const state = {
   mode: "prompt",
-  output: localStorage.getItem("promptpilot.output") === "image" ? "image" : "text",
+  output: ["image", "voice"].includes(localStorage.getItem("promptpilot.output")) ? localStorage.getItem("promptpilot.output") : "text",
+  speechModels: [],
   busy: false,
   chats: storedChats,
   chatId: storedChats[0]?.id || null,
@@ -21,7 +22,7 @@ const state = {
 };
 
 const elements = Object.fromEntries([
-  "new-chat", "open-chat", "toggle-history", "display-name", "profile-name", "profile-avatar", "top-settings", "chat-view", "history-list",
+  "composer-wrap", "composer-hide", "composer-model", "dock-model", "new-chat", "open-chat", "open-studio", "studio-frame", "sidebar", "sidebar-open", "sidebar-close", "sidebar-backdrop", "display-name", "profile-name", "profile-avatar", "top-settings", "chat-view", "history-list",
   "welcome", "conversation", "message-input", "send-button", "search-toggle", "busy-state",
   "busy-label", "settings-modal", "close-settings", "api-key", "toggle-key", "save-key", "key-state",
   "provider-status", "toast", "model-select", "refresh-models", "model-state", "thinking-level",
@@ -29,7 +30,7 @@ const elements = Object.fromEntries([
   "top-p", "top-p-value", "top-k", "top-k-value",
   "image-options", "image-model", "image-ratio", "voice-input", "reply-language", "reply-language-custom", "use-notes-toggle", "provider-select",
   "image-model-settings", "refresh-image-models", "image-model-state", "voice-select", "attach-image", "reference-image-input", "reference-preview", "reference-preview-image", "remove-reference",
-  "provider-help", "api-key-label", "output-switch", "toggle-options", "context-meter", "context-meter-percent", "context-meter-bar", "context-meter-fill", "context-meter-detail", "model-price-note", "provider-key-link",
+  "provider-help", "api-key-label", "output-switch", "toggle-options", "voice-options", "speech-model", "speech-voice", "speech-voice-label", "speech-note", "chat-search", "rail-search", "rail-history", "context-meter", "context-meter-percent", "context-meter-bar", "context-meter-fill", "context-meter-detail", "model-price-note", "provider-key-link",
 ].map((id) => [id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), document.getElementById(id)]));
 
 const generationDefaults = {temperature: 0.25, thinking: "off", topP: 0.95, topK: 40};
@@ -135,7 +136,7 @@ function saveMessages() {
     title: existing?.title || firstUser.replace(/\s+/g, " ").slice(0, 54),
     pinned: Boolean(existing?.pinned),
     updated: Date.now(),
-    messages: state.messages.slice(-40).map(({ imageUrl, imageCost, referenceImage, ...message }) =>
+    messages: state.messages.slice(-40).map(({ imageUrl, imageCost, referenceImage, audioUrl, ...message }) =>
       (/^https:\/\//.test(imageUrl || "") && imageUrl.length < 2000 ? { ...message, imageUrl } : message)),
   };
   state.chatId = record.id;
@@ -240,6 +241,40 @@ renameDialog.querySelector("form").addEventListener("submit", event => {
 titleInput.addEventListener("input", () => titleInput.setCustomValidity(""));
 renameDialog.addEventListener("close", () => titleInput.setCustomValidity(""));
 
+const narrowScreen = window.matchMedia("(max-width: 680px)");
+
+// Wide screens remember the choice. On phones the sidebar is a drawer that starts closed.
+function preferredSidebar() {
+  return !narrowScreen.matches && localStorage.getItem("promptpilot.sidebar") !== "hidden";
+}
+
+function sidebarIsOpen() {
+  return !document.getElementById("assistant").classList.contains("sidebar-closed");
+}
+
+function setSidebar(open, remember = false) {
+  document.getElementById("assistant").classList.toggle("sidebar-closed", !open);
+  elements.sidebarOpen.setAttribute("aria-expanded", String(open));
+  elements.sidebarClose.setAttribute("aria-expanded", String(open));
+  document.querySelector(".main-panel").inert = open && narrowScreen.matches;
+  if (remember && !narrowScreen.matches) localStorage.setItem("promptpilot.sidebar", open ? "shown" : "hidden");
+}
+
+function closeDrawer() {
+  if (narrowScreen.matches) setSidebar(false);
+}
+
+// Prompt Studio opens inside the main panel, so the sidebar stays exactly the same.
+function showView(name) {
+  const studio = name === "studio";
+  if (studio && !elements.studioFrame.getAttribute("src")) elements.studioFrame.src = "/static/studio.html";
+  elements.studioFrame.classList.toggle("hidden", !studio);
+  elements.chatView.classList.toggle("hidden", studio);
+  (studio ? elements.openStudio : elements.openChat).setAttribute("aria-current", "page");
+  (studio ? elements.openChat : elements.openStudio).removeAttribute("aria-current");
+  document.title = studio ? "Prompt Studio · PromptPilot" : "PromptPilot · Your research and prompt assistant";
+}
+
 function renderHistory() {
   function section(label, chats) {
     if (!chats.length) return "";
@@ -249,9 +284,13 @@ function renderHistory() {
         <button type="button" class="chat-more" data-options="${esc(chat.id)}" popovertarget="chat-actions" aria-label="Options for ${esc(chat.title)}">⋯</button>
       </div>`).join("");
   }
-  const pinned = state.chats.filter(chat => chat.pinned);
-  elements.historyList.innerHTML = section("Pinned", pinned) + section(pinned.length ? "Recent" : "", state.chats.filter(chat => !chat.pinned));
-  if (state.chats.length) {
+  const query = elements.chatSearch.value.trim().toLowerCase();
+  const matches = query ? state.chats.filter(chat => chat.title.toLowerCase().includes(query)) : state.chats;
+  const pinned = matches.filter(chat => chat.pinned);
+  elements.historyList.innerHTML = section("Pinned", pinned) + section(pinned.length ? "Recent" : "", matches.filter(chat => !chat.pinned));
+  if (query && !matches.length) {
+    elements.historyList.textContent = "No chats match";
+  } else if (state.chats.length) {
     elements.historyList.insertAdjacentHTML("beforeend", '<button class="clear-history">Clear history</button>');
     elements.historyList.querySelector(".clear-history").onclick = () => requestDeletion(null);
   } else {
@@ -261,13 +300,13 @@ function renderHistory() {
     if (state.busy) return;
     const chat = state.chats.find((item) => item.id === button.dataset.chatId);
     if (!chat) return;
+    showView("assistant");
     state.chatId = chat.id;
     resetDraft();
     state.messages = chat.messages.slice();
     renderMessages();
     renderHistory();
-    document.querySelector(".sidebar").classList.remove("history-open");
-    elements.toggleHistory.setAttribute("aria-expanded", "false");
+    closeDrawer();
     elements.chatView.classList.toggle("has-messages", state.messages.length > 0);
     elements.conversation.scrollTop = elements.conversation.scrollHeight;
   }));
@@ -282,9 +321,10 @@ function renderMessages() {
         <div class="message-content">${message.role === "assistant" ? formatAnswer(message.content) : esc(message.content)}</div>
         ${message.sources?.length ? `<div class="source-list"><span class="source-heading">SOURCES · ${message.sources.length}</span>${message.sources.map((source, sourceIndex) => { const link = safeSourceUrl(source.url); const label = `<span class="source-number">S${sourceIndex + 1}</span><span><strong>${esc(source.title)}</strong><small>${esc(link ? link.hostname : "Link unavailable")}${link ? " ↗" : ""}</small></span>`; return link ? `<a class="source-card" href="${esc(link.href)}" target="_blank" rel="noreferrer">${label}</a>` : `<span class="source-card source-card-invalid">${label}</span>`; }).join("")}</div>` : ""}
         ${message.imageUrl ? `<div class="generated-image"><a href="${esc(safeImageUrl(message.imageUrl))}" target="_blank" rel="noreferrer"><img src="${esc(safeImageUrl(message.imageUrl))}" alt="Generated image"><span>Open / download image ↗</span></a>${message.imageCost != null ? `<small>Reported image cost: $${Number(message.imageCost).toFixed(4)}</small>` : ""}</div>` : ""}
+        ${message.audioUrl ? `<div class="generated-audio"><audio controls src="${esc(safeAudioUrl(message.audioUrl))}"></audio><a href="${esc(safeAudioUrl(message.audioUrl))}" download="promptpilot-voice.${message.audioUrl.startsWith("data:audio/wav") ? "wav" : "mp3"}">Download audio</a></div>` : ""}
         ${message.role === "user" && message.referenceImage ? `<div class="reference-message"><img src="${esc(safeImageUrl(message.referenceImage))}" alt="Attached reference image"><small>Reference image</small></div>` : ""}
         ${message.role === "assistant" && message.usage ? `<div class="usage-line">${formatUsage(message.usage)}</div>` : ""}
-        ${message.role === "assistant" && message.mode === "image" && !message.imageUrl ? `<button class="generate-image-button" data-generate-image="${index}">Generate image · may cost money</button>` : ""}
+        ${message.role === "assistant" && message.mode === "image" && !message.imageUrl ? `<button class="generate-image-button" data-generate-image="${index}">Generate free image</button>` : ""}
         ${message.role === "assistant" ? `<button class="speak-answer" data-speak-index="${index}">🔊 Read aloud</button>` : ""}
         ${message.role === "assistant" ? `<button class="copy-answer" data-copy-index="${index}">▢ Copy answer</button>` : ""}
       </div>
@@ -330,6 +370,36 @@ function updateContextMeter() {
   elements.contextMeter.title = `Context window: ${elements.contextMeterDetail.textContent}`;
 }
 
+// The mode tabs stay docked at the bottom; the writing panel opens only when asked for.
+function setComposer(open) {
+  elements.composerWrap.classList.toggle("collapsed", !open);
+  elements.composerHide.classList.toggle("hidden", !open);
+  document.querySelectorAll(".mode-chip").forEach((chip) => chip.setAttribute("aria-expanded", String(open && chip.classList.contains("selected"))));
+  placeComposerArrow();
+}
+
+function composerIsOpen() {
+  return !elements.composerWrap.classList.contains("collapsed");
+}
+
+// Keeps the hide arrow centred under the open tab.
+function placeComposerArrow() {
+  const chip = document.querySelector(".mode-chip.selected");
+  if (!chip || !chip.offsetWidth) return;
+  const bar = elements.composerHide.parentElement.getBoundingClientRect();
+  const box = chip.getBoundingClientRect();
+  elements.composerHide.style.left = `${box.left - bar.left + box.width / 2}px`;
+  elements.composerHide.style.top = `${box.bottom - bar.top}px`;
+}
+
+// The dock's model menu mirrors the text model in Settings.
+function syncDockModel() {
+  elements.composerModel.innerHTML = [...elements.modelSelect.options]
+    .map((option) => `<option value="${esc(option.value)}">${esc(option.textContent.split(" · ").slice(0, option.value === "openrouter/free" ? 2 : 1).join(" · "))}</option>`).join("");
+  elements.composerModel.value = elements.modelSelect.value;
+  elements.composerModel.title = elements.modelSelect.selectedOptions[0]?.textContent || "";
+}
+
 function setMode(mode) {
   state.mode = ["prompt", "image", "chat"].includes(mode) ? mode : "prompt";
   document.querySelectorAll(".mode-chip").forEach((chip) => {
@@ -338,16 +408,22 @@ function setMode(mode) {
     chip.setAttribute("aria-pressed", String(selected));
   });
   const generatingImage = state.mode === "chat" && state.output === "image";
+  const generatingVoice = state.mode === "chat" && state.output === "voice";
+  const generatingMedia = generatingImage || generatingVoice;
+  elements.voiceOptions.classList.toggle("hidden", !generatingVoice);
+  elements.dockModel.classList.toggle("hidden", generatingMedia);
   elements.outputSwitch.classList.toggle("hidden", state.mode !== "chat");
   elements.outputSwitch.querySelector(`input[value="${state.output}"]`).checked = true;
   elements.imageOptions.classList.toggle("hidden", state.mode !== "image" && !generatingImage);
-  elements.searchToggle.closest("label").classList.toggle("hidden", generatingImage);
-  elements.toggleOptions.classList.toggle("hidden", generatingImage);
-  elements.sendButton.setAttribute("aria-label", generatingImage ? "Generate image" : "Send message");
-  elements.sendButton.title = generatingImage ? "Generate image · may cost money" : "";
+  elements.searchToggle.closest("label").classList.toggle("hidden", generatingMedia);
+  elements.toggleOptions.classList.toggle("hidden", generatingMedia);
+  if (generatingMedia) document.getElementById("reply-options").hidden = true;
+  elements.toggleOptions.setAttribute("aria-expanded", String(!document.getElementById("reply-options").hidden));
+  elements.sendButton.setAttribute("aria-label", generatingImage ? "Generate image" : generatingVoice ? "Generate voice" : "Send message");
   elements.messageInput.placeholder = state.mode === "prompt" ? "Write a rough idea. I’ll turn it into a complete prompt…"
     : state.mode === "image" ? "Describe the image roughly. I’ll shape the image prompt…"
-    : generatingImage ? "Paste an image prompt. You’ll confirm before any paid generation…"
+    : generatingImage ? "Paste an image prompt…"
+    : generatingVoice ? "Type the text you want spoken…"
     : "Paste a prompt or ask anything. I’ll reply directly…";
 }
 
@@ -358,6 +434,10 @@ function safeSourceUrl(value) {
   } catch {
     return null;
   }
+}
+
+function safeAudioUrl(value) {
+  return /^data:audio\/(mpeg|wav);base64,/.test(String(value)) ? value : "";
 }
 
 function safeImageUrl(value) {
@@ -420,6 +500,7 @@ async function loadModels(force = false) {
       ? (result.models.length > 1 ? `${result.models.length - 1} free text models available. Price is checked before each request.` : "Connect your API key to load free text models.")
       : `${result.models.length} free-tier text models. Use a key from a free account with billing disabled.`;
     updateModelBadge();
+    syncDockModel();
     return result.models.length > 0;
   } catch (error) {
     elements.modelState.textContent = `${error.message}.`;
@@ -431,6 +512,7 @@ async function loadModels(force = false) {
       preferences.model = "";
     }
     updateModelBadge();
+    syncDockModel();
     return false;
   } finally {
     elements.refreshModels.disabled = false;
@@ -458,13 +540,13 @@ async function loadImageModels() {
   try {
     const result = await api("/api/image-models");
     const options = result.models.length
-      ? '<option value="">Choose a model · generation may be paid</option>' + result.models.map((model) => `<option value="${esc(model.id)}" data-reference="${model.supports_reference}">${esc(model.name)} · ${esc(model.id)}${model.supports_reference ? " · reference images" : ""}</option>`).join("")
-      : '<option value="">Connect OpenRouter to load image models</option>';
+      ? result.models.map((model) => `<option value="${esc(model.id)}" data-reference="${model.supports_reference}">${esc(model.name)} · ${esc(model.id)}${model.supports_reference ? " · reference images" : ""}</option>`).join("")
+      : '<option value="">Connect OpenRouter</option>';
     elements.imageModel.innerHTML = options;
     elements.imageModelSettings.innerHTML = options;
     elements.imageModelState.textContent = result.models.length
-      ? `${result.models.length} models listed. Image generation is not verified free; reference support varies by model.`
-      : "Connect OpenRouter to load the image catalog. There are no confirmed free image-generation models.";
+      ? `${result.models.length} free image model${result.models.length > 1 ? "s" : ""} (checked $0). Gemini and Groq have no free image models.`
+      : "Connect OpenRouter to find free image models. Gemini and Groq have none.";
   } catch (error) {
     elements.imageModel.innerHTML = `<option value="">${esc(error.message)}</option>`;
     elements.imageModelSettings.innerHTML = `<option value="">${esc(error.message)}</option>`;
@@ -477,7 +559,6 @@ async function generateImage(index) {
   const model = elements.imageModel.value;
   if (!model) return toast("Choose an image model first", true);
   if (message.referenceImage && elements.imageModel.selectedOptions[0]?.dataset.reference === "false") return toast("This image model does not support reference images. Choose one marked “reference images”.", true);
-  if (!window.confirm(`Image generation may be billed by OpenRouter. Generate with ${model} now?`)) return;
   const button = elements.conversation.querySelector(`[data-generate-image="${index}"]`);
   if (button) { button.disabled = true; button.textContent = "Generating image…"; }
   try {
@@ -487,7 +568,7 @@ async function generateImage(index) {
     renderMessages();
   } catch (error) {
     toast(error.message, true);
-    if (button) { button.disabled = false; button.textContent = "Generate image · may cost money"; }
+    if (button) { button.disabled = false; button.textContent = "Generate free image"; }
   }
 }
 
@@ -496,7 +577,6 @@ async function generateImageFromPrompt(promptText) {
   const referenceImage = state.referenceImage;
   if (!model) return toast("Choose an image model first", true);
   if (referenceImage && elements.imageModel.selectedOptions[0]?.dataset.reference === "false") return toast("This image model does not support reference images. Choose one marked “reference images”.", true);
-  if (!window.confirm(`Image generation may be billed by OpenRouter. Generate with ${model} now?`)) return;
   state.messages.push({ role: "user", content: promptText, mode: "generate-image", ...(referenceImage ? { referenceImage } : {}) });
   elements.messageInput.value = "";
   fitComposer();
@@ -513,6 +593,102 @@ async function generateImageFromPrompt(promptText) {
     saveMessages();
     renderMessages();
     setBusy(false);
+  }
+}
+
+async function loadSpeechModels() {
+  try {
+    state.speechModels = (await api("/api/speech-models")).models;
+  } catch {
+    state.speechModels = [];
+  }
+  const selected = localStorage.getItem("promptpilot.speechModel") || "";
+  elements.speechModel.innerHTML = '<option value="">Browser voice · free</option>' + state.speechModels.map((model) => `<option value="${esc(model.id)}">${esc(model.name)}</option>`).join("");
+  elements.speechModel.value = state.speechModels.some((model) => model.id === selected) ? selected : "";
+  updateSpeechVoices();
+}
+
+function updateSpeechVoices() {
+  const model = state.speechModels.find((item) => item.id === elements.speechModel.value);
+  const browserVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  const options = model ? model.voices.map((voice) => [voice, voice]) : [["", "Default"], ...browserVoices.map((voice) => [voice.voiceURI, `${voice.name} · ${voice.lang}`])];
+  elements.speechVoice.innerHTML = options.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
+  if (!model) elements.speechVoice.value = elements.voiceSelect.value;
+  elements.speechVoiceLabel.classList.toggle("hidden", !options.length);
+  elements.speechNote.textContent = model ? "Free AI voice · downloadable · text is sent to OpenRouter" : state.speechModels.length ? "Plays on this device" : "Plays on this device · connect OpenRouter for free AI voices";
+}
+
+async function generateVoice(text) {
+  const model = elements.speechModel.value;
+  state.messages.push({ role: "user", content: text, mode: "generate-voice" });
+  elements.messageInput.value = "";
+  fitComposer();
+  saveMessages();
+  renderMessages();
+  if (!model) {
+    // Browser voice: speak the user's own text; "Read aloud" replays it.
+    elements.voiceSelect.value = elements.speechVoice.value;
+    state.messages.push({ role: "assistant", content: text, mode: "voice-result" });
+    saveMessages();
+    renderMessages();
+    elements.chatView.classList.add("has-messages");
+    speakAnswer(state.messages.length - 1);
+    return;
+  }
+  setBusy(true, "Generating voice…");
+  try {
+    const result = await api("/api/speech", { method: "POST", body: JSON.stringify({ model, text, voice: elements.speechVoice.value }) });
+    state.messages.push({ role: "assistant", content: text, mode: "voice-result", audioUrl: result.audio_url });
+  } catch (error) {
+    state.messages.push({ role: "assistant", content: `I couldn’t generate the voice. ${error.message}` });
+  } finally {
+    saveMessages();
+    renderMessages();
+    setBusy(false);
+  }
+}
+
+// Reads newline-delimited JSON from /api/chat and shows the reply while it is written.
+async function streamChat(payload) {
+  const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, stream: true }) });
+  if (!(response.headers.get("Content-Type") || "").includes("ndjson")) {
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
+    return result;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let bubble;
+  let queued = false;
+  const paint = () => {
+    queued = false;
+    if (!bubble?.isConnected) return;
+    const box = elements.conversation;
+    const follow = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+    bubble.innerHTML = formatAnswer(text);
+    if (follow) box.scrollTop = box.scrollHeight;
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.error) throw new Error(event.error);
+      if (event.done) return event.done;
+      if (!bubble) {
+        elements.busyState.classList.add("hidden");
+        elements.conversation.insertAdjacentHTML("beforeend", '<article class="message-row assistant-row streaming"><div class="message-avatar assistant-avatar">✳</div><div class="message-body"><div class="message-meta"><strong>PromptPilot</strong></div><div class="message-content"></div></div></article>');
+        bubble = elements.conversation.lastElementChild.querySelector(".message-content");
+      }
+      text += event.delta;
+      if (!queued) { queued = true; requestAnimationFrame(paint); }
+    }
+    if (done) throw new Error("The reply stopped before it finished. Try again.");
   }
 }
 
@@ -667,6 +843,10 @@ async function sendMessage() {
     if (!text) return toast("Paste an image prompt first.", true);
     return generateImageFromPrompt(text);
   }
+  if (state.mode === "chat" && state.output === "voice") {
+    if (!text) return toast("Type the text you want spoken.", true);
+    return generateVoice(text);
+  }
   if (referenceImage && elements.modelSelect.selectedOptions[0]?.dataset.vision === "false") return toast("The selected text model does not accept image input. Choose a vision-capable model or remove the image.", true);
   const userText = text || "Use this image as a reference and help me create a prompt for it.";
   state.messages.push({ role: "user", content: userText, mode: state.mode, ...(referenceImage ? { referenceImage } : {}) });
@@ -676,9 +856,7 @@ async function sendMessage() {
   renderMessages();
   setBusy(true, elements.searchToggle.checked ? "Searching and shaping a clear answer…" : "Shaping a clear answer…");
   try {
-    const result = await api("/api/chat", {
-      method: "POST",
-      body: JSON.stringify({
+    const result = await streamChat({
         message: userText,
         reference_image: referenceImage,
         mode: state.mode,
@@ -692,7 +870,6 @@ async function sendMessage() {
         reply_language: elements.replyLanguage.value === "custom" ? elements.replyLanguageCustom.value.trim() : elements.replyLanguage.value,
         use_context: elements.useNotesToggle.checked,
         messages: state.messages.slice(0, -1).map(({ role, content }) => ({ role, content })),
-      }),
     });
     state.messages.push({ role: "assistant", content: result.answer, sources: result.sources, model: result.model, mode: requestMode, usage: result.usage, ...(referenceImage ? { referenceImage } : {}) });
     clearReferenceImage();
@@ -709,19 +886,43 @@ async function sendMessage() {
 
 elements.newChat.addEventListener("click", () => {
   if (state.busy) return;
+  showView("assistant");
   resetDraft();
   state.chatId = null;
   state.messages = [];
   renderMessages();
   renderHistory();
   elements.chatView.classList.remove("has-messages");
+  closeDrawer();
+  setComposer(true);
   elements.messageInput.focus();
 });
-elements.openChat.addEventListener("click", () => elements.messageInput.focus());
-elements.toggleHistory.addEventListener("click", () => {
-  const open = document.querySelector(".sidebar").classList.toggle("history-open");
-  elements.toggleHistory.setAttribute("aria-expanded", String(open));
+elements.openStudio.addEventListener("click", () => {
+  showView("studio");
+  closeDrawer();
 });
+elements.openChat.addEventListener("click", () => {
+  showView("assistant");
+  closeDrawer();
+  setComposer(true);
+  elements.messageInput.focus();
+});
+elements.sidebarClose.addEventListener("click", () => {
+  setSidebar(false, true);
+  elements.sidebarOpen.focus();
+});
+elements.sidebarOpen.addEventListener("click", () => {
+  setSidebar(true, true);
+  elements.sidebarClose.focus();
+});
+elements.sidebarBackdrop.addEventListener("click", () => setSidebar(false));
+elements.sidebar.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && narrowScreen.matches && profileForm.hidden) {
+    setSidebar(false);
+    elements.sidebarOpen.focus();
+  }
+});
+narrowScreen.addEventListener("change", () => setSidebar(preferredSidebar()));
 let settingsTrigger;
 function openSettings(event) {
   elements.displayName.value = localStorage.getItem("promptpilot.displayName") || "";
@@ -822,6 +1023,8 @@ elements.saveKey.addEventListener("click", async () => {
     await updateStatus();
     elements.keyState.textContent = "Connected · " + (elements.modelSelect.selectedOptions[0]?.textContent.split(" · ")[0] || providerInfo[provider].name);
     void loadImageModels();
+    void loadSpeechModels();
+    elements.studioFrame.removeAttribute("src"); // Prompt Studio reloads its providers next time.
     toast("Provider connected. You can send a message.");
   } catch (error) {
     elements.keyState.textContent = error.message;
@@ -856,13 +1059,27 @@ elements.voiceInput.addEventListener("click", startVoiceInput);
 elements.imageModel.addEventListener("change", () => { elements.imageModelSettings.value = elements.imageModel.value; });
 elements.imageModelSettings.addEventListener("change", () => { elements.imageModel.value = elements.imageModelSettings.value; });
 elements.refreshImageModels.addEventListener("click", loadImageModels);
+elements.speechModel.addEventListener("change", () => {
+  localStorage.setItem("promptpilot.speechModel", elements.speechModel.value);
+  updateSpeechVoices();
+});
+elements.chatSearch.addEventListener("input", renderHistory);
+for (const [button, target] of [[elements.railSearch, () => elements.chatSearch], [elements.railHistory, () => elements.historyList.querySelector("[data-chat-id]") || elements.chatSearch]]) {
+  button.addEventListener("click", () => {
+    setSidebar(true, true);
+    target().focus();
+  });
+}
 elements.attachImage.addEventListener("click", () => elements.referenceImageInput.click());
 elements.referenceImageInput.addEventListener("change", () => setReferenceImage(elements.referenceImageInput.files?.[0]));
 elements.removeReference.addEventListener("click", clearReferenceImage);
 elements.voiceSelect.addEventListener("change", () => localStorage.setItem("promptpilot.voice", elements.voiceSelect.value));
 if (window.speechSynthesis) {
   loadBrowserVoices();
-  window.speechSynthesis.addEventListener("voiceschanged", loadBrowserVoices);
+  window.speechSynthesis.addEventListener("voiceschanged", () => {
+    loadBrowserVoices();
+    if (!elements.speechModel.value) updateSpeechVoices();
+  });
 }
 elements.replyLanguage.value = preferences.replyLanguage;
 elements.replyLanguageCustom.value = preferences.customLanguage;
@@ -895,6 +1112,7 @@ elements.savePreferences.addEventListener("click", () => {
 elements.modelSelect.addEventListener("change", () => {
   preferences.model = elements.modelSelect.value;
   updateModelBadge();
+  syncDockModel();
   const model = elements.modelSelect.selectedOptions[0];
   const features = [];
   if (model?.dataset.reasoning === "true") features.push("reasoning");
@@ -909,14 +1127,29 @@ elements.temperature.addEventListener("input", () => {
 });
 elements.topP.addEventListener("input", () => { elements.topPValue.textContent = Number(elements.topP.value).toFixed(2); });
 elements.topK.addEventListener("input", () => { elements.topKValue.textContent = elements.topK.value; });
-document.querySelectorAll(".mode-chip").forEach((chip) => chip.addEventListener("click", () => setMode(chip.dataset.mode)));
+document.querySelectorAll(".mode-chip").forEach((chip) => chip.addEventListener("click", () => {
+  setMode(chip.dataset.mode);
+  setComposer(true);
+  elements.messageInput.focus();
+}));
+elements.composerHide.addEventListener("click", () => {
+  setComposer(false);
+  document.querySelector(".mode-chip.selected").focus();
+});
+elements.composerModel.addEventListener("change", () => {
+  elements.modelSelect.value = elements.composerModel.value;
+  elements.modelSelect.dispatchEvent(new Event("change"));
+  localStorage.setItem("promptpilot.model", preferences.model);
+});
+new ResizeObserver(placeComposerArrow).observe(elements.composerHide.parentElement);
 elements.outputSwitch.addEventListener("change", (event) => {
-  state.output = event.target.value === "image" ? "image" : "text";
+  state.output = ["image", "voice"].includes(event.target.value) ? event.target.value : "text";
   localStorage.setItem("promptpilot.output", state.output);
   setMode("chat");
 });
 document.querySelectorAll(".suggestion").forEach((button) => button.addEventListener("click", () => {
   setMode(button.dataset.mode || "prompt");
+  setComposer(true);
   if (button.dataset.webSearch) elements.searchToggle.checked = true;
   elements.messageInput.value = button.dataset.prompt;
   elements.messageInput.focus();
@@ -936,6 +1169,16 @@ elements.messageInput.addEventListener("keydown", (event) => {
 });
 elements.messageInput.addEventListener("input", fitComposer);
 
+setSidebar(preferredSidebar());
+// Deep links: ?view=studio (from /studio) and ?settings=1 (from inside Prompt Studio).
+window.addEventListener("load", () => {
+  const params = new URLSearchParams(location.search);
+  if (!params.size) return;
+  history.replaceState(null, "", location.pathname + location.hash);
+  if (params.get("view") === "studio") showView("studio");
+  if (params.has("settings")) elements.topSettings.click();
+});
+
 renderMessages();
 renderHistory();
 localStorage.setItem("promptpilot.chats", JSON.stringify(state.chats));
@@ -945,4 +1188,4 @@ updateProviderFields();
 syncGenerationControls();
 elements.systemInstructions.value = preferences.systemInstructions;
 if (state.messages.length) elements.chatView.classList.add("has-messages");
-updateStatus().then(() => Promise.all([loadModels(), loadImageModels()]));
+updateStatus().then(() => Promise.all([loadModels(), loadImageModels(), loadSpeechModels()]));

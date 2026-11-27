@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import html
+import io
 import ipaddress
 import json
 import os
@@ -10,6 +11,7 @@ import socket
 import sqlite3
 import threading
 import time
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -34,10 +36,11 @@ PROVIDER_PRESETS = {
     "groq": {"name": "Groq", "base_url": "https://api.groq.com/openai/v1"},
 }
 MAX_BODY_BYTES = 3_500_000
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 # Earlier chat turns sent with each request: enough for follow-up edits, small enough to save tokens.
 HISTORY_MESSAGES = 6
 HISTORY_CHAR_BUDGET = 6000
-STATIC_FILES = {"index.html", "app.js", "styles.css", "studio.html", "studio.js", "studio.css"}
+STATIC_FILES = {"index.html", "app.js", "guide.js", "styles.css", "studio.html", "studio.js", "studio.css"}
 BROWSER_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36"
 # Standard free tier, checked against https://aistudio.google.com/docs/pricing.
 GEMINI_DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
@@ -383,28 +386,154 @@ def list_models(force_refresh: bool = False, connection: tuple[dict, str] | None
     ]
 
 
-def list_image_models() -> list[dict]:
+def openrouter_json(path: str, api_key: str) -> dict:
+    return request_provider_json("https://openrouter.ai/api/v1" + path, "openrouter", api_key, timeout=20)
+
+
+def is_zero_priced(kind: str, model_id: str, api_key: str) -> bool:
+    """True only when every live endpoint of a ":free" model charges $0 for everything it lists.
+
+    The catalog's headline price is not enough: some per-song models show $0 there but bill per output.
+    """
+    if not model_id.endswith(":free"):
+        return False
+    if kind == "image":
+        endpoints = openrouter_json(f"/images/models/{model_id}/endpoints", api_key).get("endpoints") or []
+        prices = [[line.get("cost_usd") for line in endpoint.get("pricing") or []] for endpoint in endpoints]
+    else:
+        endpoints = (openrouter_json(f"/models/{model_id}/endpoints", api_key).get("data") or {}).get("endpoints") or []
+        prices = [[value for key, value in (endpoint.get("pricing") or {}).items() if key != "discount"] for endpoint in endpoints]
+    try:
+        return bool(prices) and all(values and all(float(value) == 0 for value in values) for values in prices)
+    except (TypeError, ValueError):
+        return False
+
+
+def list_free_media(kind: str) -> list[dict]:
+    """Free OpenRouter models for "image" or "speech". Other providers have no verified free media models."""
     with _key_lock:
         api_key = _provider_keys.get("openrouter", "")
     if not api_key:
         return []
-    request = Request("https://openrouter.ai/api/v1/images/models", headers={"Authorization": "Bearer " + api_key})
+    path = "/images/models" if kind == "image" else "/models?output_modalities=speech"
+    models = []
+    for item in openrouter_json(path, api_key).get("data", []):
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and is_zero_priced(kind, item["id"], api_key):
+            models.append({"id": item["id"], "name": item.get("name") or item["id"],
+                           "supports_reference": bool((item.get("supported_parameters") or {}).get("input_references")),
+                           "voices": item.get("supported_voices") or []})
+    return models
+
+
+def pcm_to_wav(pcm: bytes, sample_rate: int) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(sample_rate)
+        audio.writeframes(pcm)
+    return buffer.getvalue()
+
+
+def call_openrouter_speech(model: str, text: str, voice: str) -> dict:
+    with _key_lock:
+        api_key = _provider_keys.get("openrouter", "")
+    if not api_key:
+        raise RuntimeError("Add your OpenRouter API key in Settings before using an AI voice.")
+    # Rechecks the live price before every request.
+    available = {item["id"]: item for item in list_free_media("speech")}
+    if model not in available:
+        raise RuntimeError("That voice model is not currently free. Refresh the list or use the browser voice.")
+    voices = available[model]["voices"]
+    # HeyGen only returns raw PCM; the others can return MP3.
+    audio_format = "pcm" if model.startswith("heygen/") else "mp3"
+    request_body = {"model": model, "input": text[:4000], "response_format": audio_format}
+    if voices:
+        request_body["voice"] = voice if voice in voices else voices[0]
+    request = Request("https://openrouter.ai/api/v1/audio/speech", data=json.dumps(request_body).encode("utf-8"),
+                      headers=provider_headers("openrouter", api_key), method="POST")
     try:
-        with build_opener().open(request, timeout=20) as response:
-            payload = json.loads(response.read(4_000_000).decode("utf-8"))
+        with build_opener().open(request, timeout=120) as response:
+            content_type = response.headers.get("Content-Type", "")
+            audio = response.read(12_000_000)
     except HTTPError as error:
         details = error.read(3000).decode("utf-8", errors="replace")
-        raise RuntimeError(f"Could not load image models (HTTP {error.code}): {details}") from error
-    except (URLError, TimeoutError, ValueError) as error:
-        raise RuntimeError(f"Could not load image models: {error}") from error
-    return [
-        {"id": item["id"], "name": item.get("name") or item["id"], "supports_reference": bool((item.get("supported_parameters") or {}).get("input_references"))}
-        for item in payload.get("data", [])
-        if isinstance(item, dict) and isinstance(item.get("id"), str)
-    ]
+        raise RuntimeError(f"Voice provider returned HTTP {error.code}: {details}") from error
+    except (URLError, TimeoutError) as error:
+        raise RuntimeError(f"Could not generate voice: {error}") from error
+    if not audio or "json" in content_type:
+        raise RuntimeError("Voice provider returned no audio.")
+    media_type = "audio/mpeg"
+    if audio_format == "pcm":
+        rate = re.search(r"rate=(\d+)", content_type)
+        audio, media_type = pcm_to_wav(audio, int(rate.group(1)) if rate else 24000), "audio/wav"
+    return {"audio_url": f"data:{media_type};base64,{base64.b64encode(audio).decode('ascii')}"}
 
 
-def call_google(messages: list[dict], model: str, effort: str, api_key: str) -> tuple[str, str, dict]:
+def stream_provider_events(url: str, provider: str, api_key: str, body: dict):
+    """Yield the JSON payload of each server-sent event from a provider."""
+    name = PROVIDER_PRESETS[provider]["name"]
+    request = Request(url, data=json.dumps(body).encode("utf-8"), headers=provider_headers(provider, api_key), method="POST")
+    try:
+        with build_opener(SafeRedirectHandler).open(request, timeout=120) as response:
+            for raw in response:
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    return
+                try:
+                    event = json.loads(data)
+                except ValueError:
+                    continue
+                if isinstance(event, dict):
+                    if event.get("error"):
+                        error = event["error"]
+                        raise RuntimeError(f"{name} stopped the reply: {error.get('message', error) if isinstance(error, dict) else error}")
+                    yield event
+    except HTTPError as error:
+        details = error.read(6000).decode("utf-8", errors="replace")
+        raise RuntimeError(f"{name} returned HTTP {error.code}: {details}") from error
+    except (URLError, TimeoutError) as error:
+        raise RuntimeError(f"Could not reach {name}: {error}") from error
+
+
+def stream_chat_completion(url: str, provider: str, api_key: str, request_body: dict, on_delta) -> dict:
+    """Stream an OpenAI-style completion and return it in the non-streaming response shape."""
+    parts: list[str] = []
+    model, usage = request_body["model"], {}
+    extra = {"stream_options": {"include_usage": True}} if provider == "groq" else {}
+    for event in stream_provider_events(url, provider, api_key, {**request_body, "stream": True, **extra}):
+        model = event.get("model") or model
+        usage = event.get("usage") or (event.get("x_groq") or {}).get("usage") or usage
+        for choice in event.get("choices") or []:
+            text = (choice.get("delta") or {}).get("content")
+            if isinstance(text, str) and text:
+                parts.append(text)
+                on_delta(text)
+    if not parts:
+        raise RuntimeError(f"{PROVIDER_PRESETS[provider]['name']} returned no text.")
+    return {"choices": [{"message": {"content": "".join(parts)}}], "model": model, "usage": usage}
+
+
+def stream_google(payload: dict, api_key: str, on_delta) -> dict:
+    """Stream a Gemini interaction and return it in the non-streaming response shape."""
+    parts: list[str] = []
+    final: dict = {}
+    url = "https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse"
+    for event in stream_provider_events(url, "google", api_key, {**payload, "stream": True}):
+        delta = event.get("delta") or {}
+        if event.get("event_type") == "step.delta" and delta.get("type") == "text" and delta.get("text"):
+            parts.append(delta["text"])
+            on_delta(delta["text"])
+        elif event.get("event_type") == "interaction.completed":
+            final = event.get("interaction") or {}
+    return {"output_text": "".join(parts), "model": final.get("model", payload["model"]),
+            "usage": final.get("usage", {}), "status": final.get("status", "no text output")}
+
+
+def call_google(messages: list[dict], model: str, effort: str, api_key: str, on_delta=None) -> tuple[str, str, dict]:
     system = "\n\n".join(item["content"] for item in messages if item["role"] == "system")
     inputs = []
     for item in messages:
@@ -428,7 +557,10 @@ def call_google(messages: list[dict], model: str, effort: str, api_key: str) -> 
     if effort in {"low", "medium", "high"}:
         generation_config["thinking_level"] = effort
     payload = {"model": model, "input": inputs, "system_instruction": system, "generation_config": generation_config, "store": False}
-    response = request_provider_json("https://generativelanguage.googleapis.com/v1beta/interactions", "google", api_key, payload, timeout=120)
+    if on_delta:
+        response = stream_google(payload, api_key, on_delta)
+    else:
+        response = request_provider_json("https://generativelanguage.googleapis.com/v1beta/interactions", "google", api_key, payload, timeout=120)
     answer = response.get("output_text")
     if not isinstance(answer, str) or not answer:
         answer = "\n".join(
@@ -444,7 +576,7 @@ def call_google(messages: list[dict], model: str, effort: str, api_key: str) -> 
 
 
 def call_model(messages: list[dict], model: str, temperature: float, effort: str, top_p: float, top_k: int,
-               connection: tuple[dict, str] | None = None) -> tuple[str, str, dict]:
+               connection: tuple[dict, str] | None = None, on_delta=None) -> tuple[str, str, dict]:
     config, api_key = connection if connection is not None else provider_connection()
     if not api_key:
         raise RuntimeError("Add your provider API key in Settings before sending a message.")
@@ -469,7 +601,8 @@ def call_model(messages: list[dict], model: str, temperature: float, effort: str
             request_body["top_p"] = top_p
         if parameters.get("top_k_supported"):
             request_body["top_k"] = top_k
-        payload = request_provider_json(OPENROUTER_URL, provider, api_key, request_body, timeout=120)
+        payload = (stream_chat_completion(OPENROUTER_URL, provider, api_key, request_body, on_delta) if on_delta
+                   else request_provider_json(OPENROUTER_URL, provider, api_key, request_body, timeout=120))
         try:
             answer = payload["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as error:
@@ -489,14 +622,15 @@ def call_model(messages: list[dict], model: str, temperature: float, effort: str
     if model not in available_models:
         raise RuntimeError("Choose a model returned by the selected provider, then refresh its list if needed.")
     if provider == "google":
-        answer, actual_model, usage = call_google(messages, model, effort, api_key)
+        answer, actual_model, usage = call_google(messages, model, effort, api_key, on_delta)
         usage["context_window"] = available_models[model].get("context_window")
         usage["context_kind"] = "input"
         return answer, actual_model, usage
 
     request_body = {"model": model, "messages": messages, "temperature": temperature}
     endpoint = config["base_url"].rstrip("/") + "/chat/completions"
-    payload = request_provider_json(endpoint, provider, api_key, request_body, timeout=120)
+    payload = (stream_chat_completion(endpoint, provider, api_key, request_body, on_delta) if on_delta
+               else request_provider_json(endpoint, provider, api_key, request_body, timeout=120))
     try:
         answer = payload["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as error:
@@ -512,9 +646,10 @@ def call_openrouter_image(model: str, prompt: str, aspect_ratio: str, reference_
         api_key = _provider_keys.get("openrouter", "")
     if not api_key:
         raise RuntimeError("Add your OpenRouter API key in Settings before generating an image.")
-    available = {item["id"]: item for item in list_image_models()}
+    # Rechecks the live price before every request.
+    available = {item["id"]: item for item in list_free_media("image")}
     if model not in available:
-        raise RuntimeError("Choose an image model from the current OpenRouter image catalog.")
+        raise RuntimeError("That image model is not currently free. Refresh the image model list.")
     request_body = {"model": model, "prompt": prompt[:16000], "aspect_ratio": aspect_ratio, "response_format": "url"}
     if reference_image:
         if not available[model].get("supports_reference"):
@@ -552,7 +687,7 @@ def call_openrouter_image(model: str, prompt: str, aspect_ratio: str, reference_
     raise RuntimeError("Image provider returned no image URL or image data.")
 
 
-SYSTEM_PROMPT = """You are PromptPilot, a writing, research, and prompt assistant.
+SYSTEM_PROMPT = """You are PromptPilot, a writing, research, and prompt assistant. When the user states a length, format, tone, or language, follow it over any default style.
 
 For a standalone greeting or thanks, reply in one short natural sentence in any mode. Do not introduce yourself, list features, or turn a greeting into a prompt. Use fenced code blocks for code, except when the user asks for raw machine-readable output. Ask for clarification only when an essential detail prevents a useful answer.
 
@@ -626,6 +761,29 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
+    def send_stream_line(self, payload: dict) -> None:
+        """Write one newline-delimited JSON line, sending the response headers first if needed."""
+        if not self.streaming:
+            self.streaming = True
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+        self.wfile.write(json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n")
+        self.wfile.flush()
+
+    def request_is_local(self) -> bool:
+        """Block other websites from using this local server (cross-site requests and DNS rebinding)."""
+        host = self.headers.get("Host", "")
+        if HOST in LOOPBACK_HOSTS and host not in {f"{name}:{PORT}" for name in ("127.0.0.1", "localhost", "[::1]")}:
+            self.send_json(403, {"error": "Open PromptPilot through its local address."})
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and origin != f"http://{host}":
+            self.send_json(403, {"error": "Requests from other websites are not allowed."})
+            return False
+        return True
+
     def read_json(self) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
         if length > MAX_BODY_BYTES:
@@ -637,6 +795,8 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def do_GET(self) -> None:
+        if not self.request_is_local():
+            return
         if self.path == "/api/studio/providers":
             with _key_lock:
                 providers = [key for key, value in _provider_keys.items() if value and key in FREE_TEXT_PROVIDERS]
@@ -676,14 +836,22 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/image-models":
             try:
-                self.send_json(200, {"models": list_image_models(), "provider": "openrouter"})
+                self.send_json(200, {"models": list_free_media("image"), "provider": "openrouter"})
+            except RuntimeError as error:
+                self.send_json(502, {"error": str(error)})
+            return
+        if self.path == "/api/speech-models":
+            try:
+                self.send_json(200, {"models": list_free_media("speech")})
             except RuntimeError as error:
                 self.send_json(502, {"error": str(error)})
             return
         if urlparse(self.path).path == "/studio":
-            self.serve_static("studio.html")
+            self.send_response(302)
+            self.send_header("Location", "/?view=studio#assistant")
+            self.end_headers()
             return
-        if self.path in {"/", "/index.html"}:
+        if urlparse(self.path).path in {"/", "/index.html"}:
             self.serve_static("index.html")
             return
         if self.path.startswith("/static/"):
@@ -692,6 +860,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "Not found"})
 
     def do_POST(self) -> None:
+        if not self.request_is_local():
+            return
         global _provider_config, _model_cache, _model_cache_updated
         try:
             body = self.read_json()
@@ -792,7 +962,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(201, {"saved": True})
             return
 
+        if self.path == "/api/speech":
+            model, text, voice = body.get("model"), body.get("text"), body.get("voice", "")
+            if not isinstance(model, str) or not isinstance(text, str) or not text.strip() or not isinstance(voice, str):
+                self.send_json(400, {"error": "Choose a voice and enter the text to speak."})
+                return
+            try:
+                self.send_json(200, call_openrouter_speech(model, text.strip(), voice))
+            except RuntimeError as error:
+                self.send_json(502, {"error": str(error)})
+            return
+
         if self.path == "/api/chat":
+            self.streaming = False
             message = body.get("message")
             if not isinstance(message, str) or not message.strip():
                 self.send_json(400, {"error": "Write a message first."})
@@ -851,17 +1033,32 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if effort != "off":
                     messages[0]["content"] += f"\n\nUse a {effort} reasoning effort for this task. Keep the answer concise and do not reveal private chain-of-thought."
-                answer, actual_model, usage = call_model(messages, model, temperature, effort, top_p, top_k)
-                self.send_json(200, {"answer": answer, "model": actual_model, "sources": sources, "usage": usage})
+                on_delta = (lambda text: self.send_stream_line({"delta": text})) if body.get("stream") is True else None
+                answer, actual_model, usage = call_model(messages, model, temperature, effort, top_p, top_k, on_delta=on_delta)
+                result = {"answer": answer, "model": actual_model, "sources": sources, "usage": usage}
+                if on_delta:
+                    self.send_stream_line({"done": result})
+                else:
+                    self.send_json(200, result)
             except RuntimeError as error:
-                self.send_json(502, {"error": str(error)})
+                if self.streaming:
+                    self.send_stream_line({"error": str(error)})
+                else:
+                    self.send_json(502, {"error": str(error)})
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # The browser closed the page while the reply was streaming.
             except (OSError, URLError, HTTPError, TimeoutError, ValueError) as error:
+                if self.streaming:
+                    self.send_stream_line({"error": str(error)})
+                    return
                 self.send_json(502, {"error": f"Web search failed: {error}. Turn off web search and retry, or check your connection."})
             return
 
         self.send_json(404, {"error": "Not found"})
 
     def do_DELETE(self) -> None:
+        if not self.request_is_local():
+            return
         path, _, query = self.path.partition("?")
         if path != "/api/context":
             self.send_json(404, {"error": "Not found"})

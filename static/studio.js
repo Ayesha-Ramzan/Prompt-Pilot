@@ -176,7 +176,8 @@ async function loadProviders() {
     $("connection-state").textContent = "Choose two models from your connected providers.";
   } else {
     const link = node("a", "Connect a provider in Assistant → Settings");
-    link.href = "/";
+    link.href = "/?settings=1#assistant";
+    link.target = "_top";
     $("connection-state").replaceChildren(link, document.createTextNode(" or load example results below."));
   }
   await Promise.all(slots.map((slot, index) => {

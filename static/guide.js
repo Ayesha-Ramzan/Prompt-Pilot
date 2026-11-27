@@ -3,12 +3,13 @@
 // Guided tour: an arrow flies to each control and explains it. It never clicks or sends anything.
 (() => {
   const steps = [
-    [".mode-row", "Pick a mode", "Click a tab to open it. The arrow under it hides it again."],
-    ["#composer-model", "Model", "Change the text model right here."],
+    [".mode-row", "Pick a mode", "Generate replies, builds a prompt, or writes an image prompt."],
     ["#message-input", "Write here", "Type a rough idea or paste a ready prompt."],
+    ["#tools-arrow", "Show or hide", "This arrow tucks these options away and brings them back."],
     ["#output-switch", "Text, Image or Voice", "Choose what Generate should make. Only free models are used."],
     [".search-toggle", "Web search", "Turn on for fresh answers with source links."],
     ["#toggle-options", "Reply options", "Choose the reply language or use your notes."],
+    ["#composer-model", "Model", "Change the text model right here."],
     ["#send-button", "Go", "Send it. Enter works too."],
     ["#new-chat", "New chat", "Start fresh for a new topic. It saves tokens."],
     ["#chat-search", "Search", "Find an earlier chat by its name."],
@@ -31,7 +32,7 @@
   let active = [];
   let index = 0;
   let wasOpen = true;
-  let wasComposing = false;
+  let hadTools = true;
   const shell = document.getElementById("assistant");
   const phone = window.matchMedia("(max-width: 680px)");
 
@@ -86,8 +87,8 @@
 
   function start() {
     showView("assistant");
-    wasComposing = composerIsOpen();
-    setComposer(true);
+    hadTools = toolsAreOpen();
+    setTools(true);
     // Launch point and sidebar state are read before anything moves.
     const from = trigger.getBoundingClientRect();
     wasOpen = sidebarIsOpen();
@@ -112,7 +113,7 @@
   back.addEventListener("click", () => show(Math.max(0, index - 1)));
   document.getElementById("guide-close").addEventListener("click", () => layer.close());
   layer.addEventListener("close", () => {
-    setComposer(wasComposing);
+    setTools(hadTools);
     setSidebar(phone.matches ? false : wasOpen);
     shell.classList.remove("guide-running");
     (sidebarIsOpen() ? trigger : document.getElementById("sidebar-open")).focus();

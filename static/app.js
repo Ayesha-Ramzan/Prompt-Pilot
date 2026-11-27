@@ -22,7 +22,7 @@ const state = {
 };
 
 const elements = Object.fromEntries([
-  "composer-wrap", "composer-hide", "composer-model", "dock-model", "new-chat", "open-chat", "open-studio", "studio-frame", "sidebar", "sidebar-open", "sidebar-close", "sidebar-backdrop", "display-name", "profile-name", "profile-avatar", "top-settings", "chat-view", "history-list",
+  "composer-model", "composer-model-field", "composer-tools", "tools-arrow", "new-chat", "open-chat", "open-studio", "studio-frame", "sidebar", "sidebar-open", "sidebar-close", "sidebar-backdrop", "display-name", "profile-name", "profile-avatar", "top-settings", "chat-view", "history-list",
   "welcome", "conversation", "message-input", "send-button", "search-toggle", "busy-state",
   "busy-label", "settings-modal", "close-settings", "api-key", "toggle-key", "save-key", "key-state",
   "provider-status", "toast", "model-select", "refresh-models", "model-state", "thinking-level",
@@ -370,34 +370,29 @@ function updateContextMeter() {
   elements.contextMeter.title = `Context window: ${elements.contextMeterDetail.textContent}`;
 }
 
-// The mode tabs stay docked at the bottom; the writing panel opens only when asked for.
-function setComposer(open) {
-  elements.composerWrap.classList.toggle("collapsed", !open);
-  elements.composerHide.classList.toggle("hidden", !open);
-  document.querySelectorAll(".mode-chip").forEach((chip) => chip.setAttribute("aria-expanded", String(open && chip.classList.contains("selected"))));
-  placeComposerArrow();
-}
-
-function composerIsOpen() {
-  return !elements.composerWrap.classList.contains("collapsed");
-}
-
-// Keeps the hide arrow centred under the open tab.
-function placeComposerArrow() {
-  const chip = document.querySelector(".mode-chip.selected");
-  if (!chip || !chip.offsetWidth) return;
-  const bar = elements.composerHide.parentElement.getBoundingClientRect();
-  const box = chip.getBoundingClientRect();
-  elements.composerHide.style.left = `${box.left - bar.left + box.width / 2}px`;
-  elements.composerHide.style.top = `${box.bottom - bar.top}px`;
-}
-
-// The dock's model menu mirrors the text model in Settings.
-function syncDockModel() {
+// The model menu under the text box mirrors the text model in Settings.
+function syncComposerModel() {
   elements.composerModel.innerHTML = [...elements.modelSelect.options]
     .map((option) => `<option value="${esc(option.value)}">${esc(option.textContent.split(" · ").slice(0, option.value === "openrouter/free" ? 2 : 1).join(" · "))}</option>`).join("");
   elements.composerModel.value = elements.modelSelect.value;
   elements.composerModel.title = elements.modelSelect.selectedOptions[0]?.textContent || "";
+}
+
+// The options under the text box can be tucked away; the choice is remembered.
+function setTools(open, remember = false) {
+  elements.composerTools.classList.toggle("tools-closed", !open);
+  elements.toolsArrow.setAttribute("aria-expanded", String(open));
+  elements.toolsArrow.setAttribute("aria-label", open ? "Hide options" : "Show options");
+  elements.toolsArrow.title = open ? "Hide options" : "Show options";
+  if (!open) {
+    document.getElementById("reply-options").hidden = true;
+    elements.toggleOptions.setAttribute("aria-expanded", "false");
+  }
+  if (remember) localStorage.setItem("promptpilot.tools", open ? "shown" : "hidden");
+}
+
+function toolsAreOpen() {
+  return !elements.composerTools.classList.contains("tools-closed");
 }
 
 function setMode(mode) {
@@ -411,7 +406,7 @@ function setMode(mode) {
   const generatingVoice = state.mode === "chat" && state.output === "voice";
   const generatingMedia = generatingImage || generatingVoice;
   elements.voiceOptions.classList.toggle("hidden", !generatingVoice);
-  elements.dockModel.classList.toggle("hidden", generatingMedia);
+  elements.composerModelField.classList.toggle("hidden", generatingMedia);
   elements.outputSwitch.classList.toggle("hidden", state.mode !== "chat");
   elements.outputSwitch.querySelector(`input[value="${state.output}"]`).checked = true;
   elements.imageOptions.classList.toggle("hidden", state.mode !== "image" && !generatingImage);
@@ -500,7 +495,7 @@ async function loadModels(force = false) {
       ? (result.models.length > 1 ? `${result.models.length - 1} free text models available. Price is checked before each request.` : "Connect your API key to load free text models.")
       : `${result.models.length} free-tier text models. Use a key from a free account with billing disabled.`;
     updateModelBadge();
-    syncDockModel();
+    syncComposerModel();
     return result.models.length > 0;
   } catch (error) {
     elements.modelState.textContent = `${error.message}.`;
@@ -512,7 +507,7 @@ async function loadModels(force = false) {
       preferences.model = "";
     }
     updateModelBadge();
-    syncDockModel();
+    syncComposerModel();
     return false;
   } finally {
     elements.refreshModels.disabled = false;
@@ -894,7 +889,6 @@ elements.newChat.addEventListener("click", () => {
   renderHistory();
   elements.chatView.classList.remove("has-messages");
   closeDrawer();
-  setComposer(true);
   elements.messageInput.focus();
 });
 elements.openStudio.addEventListener("click", () => {
@@ -904,7 +898,6 @@ elements.openStudio.addEventListener("click", () => {
 elements.openChat.addEventListener("click", () => {
   showView("assistant");
   closeDrawer();
-  setComposer(true);
   elements.messageInput.focus();
 });
 elements.sidebarClose.addEventListener("click", () => {
@@ -1112,7 +1105,7 @@ elements.savePreferences.addEventListener("click", () => {
 elements.modelSelect.addEventListener("change", () => {
   preferences.model = elements.modelSelect.value;
   updateModelBadge();
-  syncDockModel();
+  syncComposerModel();
   const model = elements.modelSelect.selectedOptions[0];
   const features = [];
   if (model?.dataset.reasoning === "true") features.push("reasoning");
@@ -1127,21 +1120,13 @@ elements.temperature.addEventListener("input", () => {
 });
 elements.topP.addEventListener("input", () => { elements.topPValue.textContent = Number(elements.topP.value).toFixed(2); });
 elements.topK.addEventListener("input", () => { elements.topKValue.textContent = elements.topK.value; });
-document.querySelectorAll(".mode-chip").forEach((chip) => chip.addEventListener("click", () => {
-  setMode(chip.dataset.mode);
-  setComposer(true);
-  elements.messageInput.focus();
-}));
-elements.composerHide.addEventListener("click", () => {
-  setComposer(false);
-  document.querySelector(".mode-chip.selected").focus();
-});
+document.querySelectorAll(".mode-chip").forEach((chip) => chip.addEventListener("click", () => setMode(chip.dataset.mode)));
 elements.composerModel.addEventListener("change", () => {
   elements.modelSelect.value = elements.composerModel.value;
   elements.modelSelect.dispatchEvent(new Event("change"));
   localStorage.setItem("promptpilot.model", preferences.model);
 });
-new ResizeObserver(placeComposerArrow).observe(elements.composerHide.parentElement);
+elements.toolsArrow.addEventListener("click", () => setTools(!toolsAreOpen(), true));
 elements.outputSwitch.addEventListener("change", (event) => {
   state.output = ["image", "voice"].includes(event.target.value) ? event.target.value : "text";
   localStorage.setItem("promptpilot.output", state.output);
@@ -1149,7 +1134,6 @@ elements.outputSwitch.addEventListener("change", (event) => {
 });
 document.querySelectorAll(".suggestion").forEach((button) => button.addEventListener("click", () => {
   setMode(button.dataset.mode || "prompt");
-  setComposer(true);
   if (button.dataset.webSearch) elements.searchToggle.checked = true;
   elements.messageInput.value = button.dataset.prompt;
   elements.messageInput.focus();
@@ -1170,6 +1154,7 @@ elements.messageInput.addEventListener("keydown", (event) => {
 elements.messageInput.addEventListener("input", fitComposer);
 
 setSidebar(preferredSidebar());
+setTools(localStorage.getItem("promptpilot.tools") !== "hidden");
 // Deep links: ?view=studio (from /studio) and ?settings=1 (from inside Prompt Studio).
 window.addEventListener("load", () => {
   const params = new URLSearchParams(location.search);

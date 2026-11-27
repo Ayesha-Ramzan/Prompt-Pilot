@@ -1,4 +1,4 @@
-/* Prompt Studio styles. Pages are rendered with <html data-theme="sage">. */
+/* PromptPilot: Prompt Studio. */
 
 :root {
   color-scheme: light;
@@ -9,14 +9,6 @@
 }
 body {
   margin: 0;
-}
-.bar {
-  align-items: center;
-  gap: 12px;
-  border-bottom: 1px solid #dfe5dd;
-  display: flex;
-  justify-content: space-between;
-  padding: 16px max(20px,calc((100vw - 1380px)/2));
 }
 a {
   font-weight: 650;
@@ -179,18 +171,6 @@ summary {
     padding: 14px;
   }
 }
-.studio-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 17px;
-}
-.studio-brand span {
-  display: grid;
-  place-items: center;
-  width: 31px;
-  height: 31px;
-}
 .intro {
   color: #1d281f;
 }
@@ -222,9 +202,6 @@ select {
   font-family: Inter,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-.bar {
-  backdrop-filter: blur(10px);
-}
 html[data-theme="sage"] {
   color: #1d2520;
   background: #f8f5ec;
@@ -233,21 +210,6 @@ html[data-theme="sage"] {
 }
 html[data-theme="sage"] body {
   background: #f8f5ec;
-}
-html[data-theme="sage"] .bar {
-  background: #f8f5ecf2;
-  border-color: #e2dccb;
-}
-html[data-theme="sage"] .studio-brand {
-  color: #1d2520;
-  font-family: Inter, "Segoe UI Variable", "Segoe UI", "Adwaita Sans", system-ui, sans-serif;
-  font-style: italic;
-  font-weight: 500;
-}
-html[data-theme="sage"] .studio-brand span {
-  background: linear-gradient(150deg, #566f1c, #42551a);
-  color: #fff;
-  border-radius: 4px;
 }
 html[data-theme="sage"] a {
   color: #42551a;
@@ -284,9 +246,6 @@ html[data-theme="sage"] fieldset {
   border-radius: 4px;
 }
 html[data-theme="sage"] legend {
-  font-variant: small-caps;
-  text-transform: lowercase;
-  letter-spacing: .1em;
   color: #8c3520;
 }
 html[data-theme="sage"] :is(input:not([type=checkbox]), textarea, select) {
@@ -332,17 +291,19 @@ html[data-theme="sage"] .result {
   border-color: #e2dccb;
   border-radius: 4px;
 }
+html[data-theme="sage"] :is(h1, h2, .studio-brand) {
+  font-style: normal;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+html[data-theme="sage"] legend {
+  font-variant: normal;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  font-size: 12px;
+}
 @media (max-width: 680px) {
-  html[data-theme="sage"] .bar > a:last-child {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
+  main {
+    padding-top: 52px;
   }
 }
-
-/* Clean headings and labels */
-html[data-theme="sage"] :is(h1, h2, .studio-brand) { font-style: normal; font-weight: 650; letter-spacing: -.02em; }
-html[data-theme="sage"] legend { font-variant: normal; text-transform: uppercase; letter-spacing: .07em; font-size: 12px; }
-
-/* Leave room for the sidebar button on phones */
-@media (max-width: 680px) { main { padding-top: 52px; } }

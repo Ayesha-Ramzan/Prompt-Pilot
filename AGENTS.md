@@ -19,7 +19,7 @@
 - Keep the runtime dependency-free with Python's standard library and plain browser JavaScript unless a requested capability requires a dependency.
 - `app.py` owns HTTP routes, provider-specific text requests (including Gemini's stateless Interactions API), OpenRouter free-model filtering, opt-in OpenRouter image generation, web search, and local context retrieval.
 - `static/index.html`, `static/app.js`, and `static/styles.css` own the interface.
-- The mode tabs are docked at the bottom and the writing panel starts closed. Code that needs the textarea must call `setComposer(true)`. The dock model menu mirrors `#model-select`; call `syncDockModel()` after changing its options.
+- The model menu under the text box mirrors `#model-select`; call `syncComposerModel()` after changing its options.
 - Prompt Studio (`static/studio.html`) is shown in an iframe inside the Assistant's main panel so both share one sidebar; `/studio` redirects there. Do not give Studio its own sidebar or top bar.
 - `static/guide.js` runs the Guide tour. When a control it explains is renamed, added, or removed, update its `steps` list. The tour only explains; it must never click controls or send requests.
 - `prompt_playbook.md` holds the prompt-engineering rules. `app.py` reads it on every Assistant request and adds the "All modes" section plus the section for the selected mode to the system prompt. Keep its `## ` headings unchanged (`All modes`, `Prompt builder`, `Image prompts`, `Text generation`). Keep the rules short and direct so small models follow them. It is shared app guidance, not private saved context, so it must never contain personal data.

@@ -4,7 +4,19 @@ A local-first prompt and research assistant. Turn a rough idea into a clear, cop
 
 It runs on your own computer, uses only Python's standard library and plain JavaScript, and has no build step.
 
-![PromptPilot assistant](docs/screenshots/assistant.png)
+## Screenshots
+
+**Assistant with the sidebar open**
+
+![Assistant with the sidebar open](docs/screenshots/sidebar-shown.png)
+
+**Sidebar hidden as an icon rail**
+
+![Assistant with the sidebar hidden](docs/screenshots/sidebar-hidden.png)
+
+**Home page**
+
+![PromptPilot home page](docs/screenshots/home.png)
 
 ## Quick start
 
@@ -27,7 +39,8 @@ Open <http://127.0.0.1:8765>, go to **Settings**, and connect an API key.
 ## Features
 
 ### Assistant
-- The three mode tabs stay **docked at the bottom**, with a **model menu** beside them. Click a tab to open the writing panel; the arrow under that tab hides it.
+- A **model menu** under the text box changes the text model without opening Settings.
+- The arrow beside those options tucks them away, including image and voice settings, and the app remembers your choice.
 - **Build a prompt** turns a rough idea into a structured prompt. **Image prompt** writes image-generation prompts. **Generate** answers directly.
 - Replies **stream in** as they are written.
 - **Follows your requirements.** Ask for short, long, a paragraph, bullet points, a table, a word count, a tone, or a language, and that overrides the defaults.
@@ -42,32 +55,14 @@ Open <http://127.0.0.1:8765>, go to **Settings**, and connect an API key.
 
 A media model is listed only when its ID ends in `:free` **and** every live endpoint price is $0. The server checks this again before each request. The free list can change or be empty.
 
-![Generate voice](docs/screenshots/generate-voice.png)
-
-With the panel closed, only the dock stays on screen:
-
-![Docked mode tabs](docs/screenshots/dock-closed.png)
-
 ### Prompt Studio
 Write a prompt template with `{{variables}}`, compare two models on the same input, run multi-step workflows, check output format, and save versions.
-
-![Prompt Studio](docs/screenshots/prompt-studio.png)
 
 ### Guided tour
 Select **Guide** and an arrow walks you through each control with a short explanation.
 
-![Guided tour](docs/screenshots/guide.png)
-
 ### One sidebar, desktop and mobile
 Assistant, Prompt Studio, Guide, chat search, history, and settings live in one sidebar. On a computer it collapses to an icon rail. On a phone it slides in.
-
-| Collapsed sidebar | Phone | Phone sidebar |
-| --- | --- | --- |
-| ![Collapsed sidebar](docs/screenshots/sidebar-collapsed.png) | ![Phone](docs/screenshots/mobile.png) | ![Phone sidebar](docs/screenshots/mobile-sidebar.png) |
-
-### Home page
-
-![Home page](docs/screenshots/home.png)
 
 ## Prompt-engineering playbook
 

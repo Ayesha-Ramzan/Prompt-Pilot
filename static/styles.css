@@ -1,4 +1,4 @@
-/* PromptPilot styles. Pages are rendered with <html data-theme="sage">. */
+/* PromptPilot: home page and assistant. */
 
 :root {
   font-synthesis: none;
@@ -73,11 +73,6 @@ button {
   width: 6px;
   height: 6px;
   flex-basis: 6px;
-}
-.icon-button {
-  width: 31px;
-  height: 31px;
-  cursor: pointer;
 }
 .chat-view {
   display: flex;
@@ -484,9 +479,6 @@ h1 em {
   --mint: #2e7541;
   --mint-dark: #468e55;
   --serif: Inter,"Segoe UI",system-ui,sans-serif;
-}
-.icon-button {
-  border-color: #dce3db;
 }
 .history-label {
   margin: 22px 10px 8px;
@@ -997,11 +989,6 @@ body {
   height: 14px;
   opacity: .82;
 }
-.history-item:hover,
-.history-item.active {
-  background: var(--accent-pale);
-  color: var(--accent-deep);
-}
 .history-item {
   font-size: 13px;
   flex-shrink: 0;
@@ -1068,9 +1055,6 @@ body {
   background: var(--accent-pale);
   color: var(--accent-deep);
 }
-.suggestion small {
-  font-size: 12px;
-}
 .suggestion-arrow {
   font-size: 15px;
 }
@@ -1133,10 +1117,6 @@ body {
 }
 .message-meta strong {
   font-size: 14px;
-}
-.message-content {
-  font-size: 14px;
-  line-height: 1.65;
 }
 .usage-line,
 .copy-answer,
@@ -1781,9 +1761,6 @@ body,
 .brand-mark span:nth-child(2) {
   opacity: 1;
 }
-.icon-button {
-  transition: border-color .15s, background .15s;
-}
 @media(min-width:681px) {
   .main-panel {
     box-shadow: var(--shadow-sm);
@@ -1795,7 +1772,6 @@ body,
 }
 .history-section {
   color: var(--muted-2);
-  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: .07em;
 }
@@ -2003,9 +1979,6 @@ body,
   background: #fdf1ef;
   border-color: #f0c9c3;
   color: #8a2f26;
-}
-.home-intro em {
-  font-style: italic;
 }
 .home-intro > div > p,
 .home-studio p {
@@ -2386,9 +2359,6 @@ html[data-theme] .sample b {
 html[data-theme] .sample-input b {
   color: var(--brass-ink);
 }
-html[data-theme="sage"] .welcome h1 {
-  font-size: clamp(40px, 5vw, 62px);
-}
 html[data-theme="sage"] .welcome h1::after {
   width: 100%;
   max-width: 520px;
@@ -2438,16 +2408,6 @@ html[data-theme="sage"] .quick-starts .suggestion:hover strong {
   text-decoration: underline;
   text-decoration-color: var(--brass);
   text-underline-offset: 3px;
-}
-html[data-theme="sage"] .suggestion strong {
-  font-family: var(--font-display);
-  font-size: 1.1em;
-  font-weight: 600;
-}
-html[data-theme="sage"] .brand {
-  font-style: italic;
-  font-weight: 500;
-  letter-spacing: -.01em;
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-theme] * {
@@ -2678,8 +2638,6 @@ html[data-theme="sage"] .chat-more {
     animation: none;
   }
 }
-
-/* ───── Layout: collapsible sidebar + main panel ───── */
 .app-shell {
   display: grid;
   grid-template-columns: 264px minmax(0, 1fr);
@@ -2883,7 +2841,6 @@ html[data-theme] .sidebar .model-pill {
     inset: 0;
     background: #1d252066;
   }
-  /* Phones keep only a small show button; the full sidebar slides in over the page. */
   .app-shell.sidebar-closed .sidebar .sidebar-open {
     display: grid;
     visibility: visible;
@@ -2897,8 +2854,6 @@ html[data-theme] .sidebar .model-pill {
     min-height: 40px;
   }
 }
-
-/* ───── Sidebar details and the collapsed icon rail ───── */
 html[data-theme="sage"] .sidebar .new-chat {
   border: 1px solid var(--ink);
   border-radius: var(--r-sm);
@@ -2973,8 +2928,6 @@ html[data-theme="sage"] .sidebar .new-chat:hover {
     padding-inline: 0;
   }
 }
-
-/* ───── Composer: one neat options strip below the text box ───── */
 .media-options {
   display: flex;
   flex-wrap: wrap;
@@ -3028,13 +2981,9 @@ html[data-theme="sage"] .sidebar .new-chat:hover {
   color: #6b8e23;
   animation: caret .8s steps(1) infinite;
 }
-@keyframes caret {
-  50% {
+@keyframes caret { 50% {
     opacity: 0;
-  }
-}
-
-/* ───── Typography: one clean sans family, readable sizes, no slanted headings ───── */
+  } }
 html[data-theme="sage"] .brand,
 html[data-theme="sage"] .suggestion strong {
   font-family: var(--font-ui);
@@ -3067,8 +3016,7 @@ html[data-theme="sage"] :is(.history-label, .quick-starts h2, .sample figcaption
   letter-spacing: .07em;
   font-size: 12px;
 }
-.suggestion small,
-.suggestion-copy small {
+.suggestion small {
   font-size: 13px;
 }
 .message-content {
@@ -3081,16 +3029,12 @@ html[data-theme="sage"] :is(.history-label, .quick-starts h2, .sample figcaption
 .history-section {
   font-size: 12px;
 }
-
-/* Prompt Studio inside the main panel */
 .studio-frame {
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
 }
-
-/* ───── One options line: image or voice settings sit beside the reply options ───── */
 .options-strip {
   display: flex;
   flex-wrap: wrap;
@@ -3178,118 +3122,74 @@ html[data-theme="sage"] :is(.history-label, .quick-starts h2, .sample figcaption
     width: 118px;
   }
 }
-/* Tablets: the composer is too narrow for one line, so each group keeps its own neat line */
 @media (min-width: 681px) and (max-width: 1100px) {
   .options-strip {
     flex-wrap: wrap;
   }
 }
-
-/* Home headline: two clean lines with the sans font */
 @media (min-width: 681px) {
   html[data-theme] .home-intro h1 {
     font-size: clamp(34px, 3.9vw, 56px);
     line-height: 1.1;
   }
 }
-
-/* ───── Dock: mode tabs stay at the bottom, the writing panel opens above-board only on request ───── */
-.app-shell .chat-view .composer-wrap {
-  order: 10;
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  flex: 0 0 auto;
-  margin-top: auto;
-  padding-top: 8px;
-  background: #fffdf7;
-}
-.app-shell .chat-view:not(.has-messages) {
-  justify-content: flex-start;
-}
-.app-shell .chat-view:not(.has-messages) .welcome {
-  margin-top: auto;
-}
-.app-shell .chat-view:not(.has-messages) .quick-starts {
-  margin-bottom: auto;
-  padding-bottom: 18px;
-}
-.dock-bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--stroke-strong);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-}
-html[data-theme="sage"] .dock-bar .mode-row {
-  margin: 0;
-  border: 0;
-  gap: 4px;
-}
-html[data-theme="sage"] .dock-bar .mode-chip {
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: var(--r-sm);
-}
-html[data-theme="sage"] .dock-bar .mode-chip.selected {
-  box-shadow: none !important;
-}
-html[data-theme="sage"] .composer-wrap:not(.collapsed) .dock-bar .mode-chip.selected {
-  background: #fffdf7 !important;
-  box-shadow: inset 0 -2px 0 #6b8e23 !important;
-}
-.dock-model {
+.composer-model {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .04em;
+  margin-left: 12px;
+  font-size: 13px;
   color: var(--subtle);
 }
-.dock-model.hidden {
+.composer-model.hidden {
   display: none;
 }
-.dock-model select {
-  width: 220px;
+.composer-model select {
+  width: 200px;
   max-width: 100%;
-  min-height: 32px;
+  min-height: 30px;
   padding: 0 8px;
   border: 1px solid var(--stroke-strong);
   border-radius: var(--r-sm);
-  background: #fffdf7;
+  background: var(--panel);
   color: var(--ink);
   font-size: 13px;
   text-overflow: ellipsis;
 }
-.dock-arrow {
-  position: absolute;
-  z-index: 3;
+.composer .composer-tools {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 680px) {
+  .composer-model {
+    width: 100%;
+    margin-left: 0;
+  }
+  .composer-model select {
+    flex: 1;
+    width: auto;
+  }
+}
+.composer .composer-tools .tools-arrow {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 24px;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  margin-right: 10px;
   padding: 0;
-  transform: translate(-50%, 0);
   border: 1px solid var(--stroke-strong);
-  border-radius: 0 0 12px 12px;
-  background: var(--surface);
+  border-radius: var(--r-sm);
+  background: var(--panel);
   color: var(--accent-deep);
   cursor: pointer;
 }
-.dock-arrow.hidden {
-  display: none;
-}
-.dock-arrow:hover {
+.composer .composer-tools .tools-arrow:hover {
   background: var(--accent-pale);
 }
-.dock-arrow svg {
+.tools-arrow svg {
   width: 17px;
   height: 17px;
   fill: none;
@@ -3297,46 +3197,86 @@ html[data-theme="sage"] .composer-wrap:not(.collapsed) .dock-bar .mode-chip.sele
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
+  transition: transform .2s ease;
 }
-.app-shell .chat-view .composer-wrap .composer {
-  margin-top: 26px;
-  animation: dock-open .2s ease;
+.composer-tools.tools-closed .tools-arrow svg {
+  transform: rotate(180deg);
 }
-.app-shell .chat-view .composer-wrap.collapsed .composer {
+.composer .composer-tools.tools-closed > :not(.tools-arrow) {
   display: none;
 }
-@keyframes dock-open {
-  from {
+.composer .composer-tools > :not(.tools-arrow) {
+  animation: tools-in .2s ease;
+}
+@keyframes tools-in { from {
     opacity: 0;
-    transform: translateY(8px);
-  }
+    transform: translateX(-8px);
+  } }
+.app-shell .composer .composer-footer {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.app-shell .composer .composer-tools {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.app-shell .composer .composer-right {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.composer-tools .composer-model select {
+  width: 150px;
+}
+.composer-tools .output-switch,
+.composer-tools :is(.search-toggle, .reply-options-button) {
+  white-space: nowrap;
 }
 @media (max-width: 680px) {
-  .dock-bar {
-    flex-wrap: wrap;
-    row-gap: 0;
-    padding: 4px 6px;
-  }
-  .dock-bar .mode-row {
+  .composer-tools .composer-model {
+    order: 5;
     width: 100%;
-    justify-content: space-between;
+    margin-left: 0;
   }
-  html[data-theme="sage"] .dock-bar .mode-chip {
-    padding: 0 8px;
-  }
-  /* The model menu goes first on phones so the arrow can sit right below the tabs */
-  .dock-model {
-    order: -1;
-    width: 100%;
-    padding: 4px 4px 2px;
-  }
-  .dock-model select {
-    width: auto;
+  .composer-tools .composer-model select {
     flex: 1;
+    width: auto;
+    min-width: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-shell .chat-view .composer-wrap .composer {
+  .composer .composer-tools > :not(.tools-arrow),
+  .tools-arrow svg {
     animation: none;
+    transition: none;
   }
+}
+.app-shell .composer .composer-footer {
+  align-items: center;
+}
+@media (min-width: 681px) {
+  .app-shell .composer .composer-tools {
+    column-gap: 8px;
+  }
+  .app-shell .composer .composer-tools > * {
+    margin-left: 0;
+    margin-right: 0;
+  }
+  .composer-tools .composer-model {
+    flex: 1 1 130px;
+  }
+  .composer-tools .composer-model select {
+    flex: 1 1 80px;
+    width: auto;
+    min-width: 80px;
+    max-width: 190px;
+  }
+  .composer .composer-tools .output-switch label {
+    padding-inline: 10px;
+  }
+  .composer-tools .reply-options-button {
+    padding-inline: 8px;
+  }
+}
+.composer:has(.composer-tools.tools-closed) .options-strip {
+  display: none;
 }

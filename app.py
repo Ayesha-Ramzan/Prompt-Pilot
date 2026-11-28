@@ -19,7 +19,7 @@ from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote_plus, urlencode, urlparse, parse_qsl
+from urllib.parse import parse_qs, quote, quote_plus, urlencode, urlparse, parse_qsl
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -314,10 +314,13 @@ def list_free_models(force_refresh: bool = False) -> list[dict]:
         if not isinstance(model_id, str) or not model_id:
             continue
         try:
-            is_free = float(pricing.get("prompt", -1)) == 0 and float(pricing.get("completion", -1)) == 0
+            is_free = (float(pricing.get("prompt", -1)) == 0 and float(pricing.get("completion", -1)) == 0
+                       and all(float(value) == 0 for key, value in pricing.items() if key != "discount"))
         except (TypeError, ValueError):
             is_free = False
-        if not is_free:
+        # Text-only output: music models such as Lyria list $0 tokens but bill per generated song.
+        outputs = (model.get("architecture") or {}).get("output_modalities") or ["text"]
+        if not is_free or set(outputs) != {"text"}:
             continue
         parameters = model.get("supported_parameters") or []
         if isinstance(parameters, dict):
@@ -667,6 +670,47 @@ def call_model(messages: list[dict], model: str, temperature: float, effort: str
     return str(answer), str(payload.get("model", model)), {"input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens"), "total_tokens": usage.get("total_tokens"), "context_window": available_models[model].get("context_window")}
 
 
+# Pollinations.ai: a free, keyless image service, used when OpenRouter lists no $0 image model.
+# The prompt is sent to Pollinations' servers; the free tier adds a small watermark.
+POLLINATIONS_MODEL = "pollinations/free"
+POLLINATIONS_SIZES = {"1:1": (1024, 1024), "3:2": (1152, 768), "2:3": (768, 1152), "4:3": (1024, 768),
+                      "3:4": (768, 1024), "16:9": (1280, 720), "9:16": (720, 1280), "21:9": (1344, 576)}
+
+
+POLLINATIONS_GAP = 45  # free tier: one image every 45 seconds per IP address
+_pollinations_lock = threading.Lock()
+_pollinations_last = 0.0
+
+
+def call_pollinations_image(prompt: str, aspect_ratio: str) -> dict:
+    global _pollinations_last
+    with _pollinations_lock:
+        wait = POLLINATIONS_GAP - (time.monotonic() - _pollinations_last)
+        if _pollinations_last and wait > 0:
+            raise RuntimeError(f"The free image service allows one image every {POLLINATIONS_GAP} seconds. Try again in {int(wait) + 1} seconds.")
+        _pollinations_last = time.monotonic()
+    width, height = POLLINATIONS_SIZES.get(aspect_ratio, (1024, 1024))
+    query = urlencode({"width": width, "height": height, "nologo": "true", "seed": int.from_bytes(os.urandom(3), "big")})
+    url = f"https://image.pollinations.ai/prompt/{quote(prompt[:1800], safe='')}?{query}"
+    request = Request(url, headers={"User-Agent": BROWSER_USER_AGENT, "Accept": "image/*"})
+    try:
+        with build_opener(SafeRedirectHandler).open(request, timeout=120) as response:
+            content_type = response.headers.get("Content-Type", "").split(";")[0].strip()
+            image = response.read(12_000_000)
+    except HTTPError as error:
+        # Error bodies can be an image or an upsell; show a plain message instead.
+        if error.code in {402, 429}:
+            raise RuntimeError(f"The free image limit was reached (one image every {POLLINATIONS_GAP} seconds). Wait a minute and try again.") from error
+        if error.code in {502, 503, 504}:
+            raise RuntimeError("The free image service is busy right now. Try again in about 10 seconds.") from error
+        raise RuntimeError(f"The free image service returned an error (HTTP {error.code}). Try again shortly.") from error
+    except (URLError, TimeoutError) as error:
+        raise RuntimeError(f"Could not reach the free image service: {error}") from error
+    if content_type not in {"image/jpeg", "image/png", "image/webp"} or not image:
+        raise RuntimeError("Pollinations returned no image. Try again in a moment.")
+    return {"url": f"data:{content_type};base64,{base64.b64encode(image).decode('ascii')}", "cost": 0}
+
+
 def call_openrouter_image(model: str, prompt: str, aspect_ratio: str, reference_image: str = "") -> dict:
     with _key_lock:
         api_key = _provider_keys.get("openrouter", "")
@@ -864,7 +908,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/image-models":
             try:
-                self.send_json(200, {"models": list_free_media("image"), "provider": "openrouter"})
+                with _key_lock:
+                    connected = bool(_provider_keys.get("openrouter"))
+                models = list_free_media("image") if connected else []
+                # Always offered last, so a checked $0 OpenRouter model is preferred when one exists.
+                models.append({"id": POLLINATIONS_MODEL, "name": "Pollinations · free, no key", "supports_reference": False, "voices": []})
+                self.send_json(200, {"models": models, "provider": "openrouter", "connected": connected})
             except RuntimeError as error:
                 self.send_json(502, {"error": str(error)})
             return
@@ -964,8 +1013,21 @@ class Handler(BaseHTTPRequestHandler):
             if aspect_ratio not in {"1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"}:
                 self.send_json(400, {"error": "Choose a supported aspect ratio."})
                 return
+            prompt = prompt.strip()
+            if body.get("use_context") is True:
+                # Opt-in only: at most 1,500 characters of matching notes, used as visual detail.
+                notes = "\n".join(item["body"] for item in context_for(prompt))
+                if notes:
+                    prompt += ("\n\nPrivate background details to reflect visually. Use them only to shape the image; "
+                               "never write, quote, or show any of this text in the image:\n" + notes)
             try:
-                self.send_json(200, call_openrouter_image(model, prompt.strip(), aspect_ratio, body.get("reference_image", "")))
+                if model == POLLINATIONS_MODEL:
+                    if body.get("reference_image"):
+                        self.send_json(400, {"error": "Pollinations does not use reference images. Remove the image and try again."})
+                        return
+                    self.send_json(200, call_pollinations_image(prompt, aspect_ratio))
+                else:
+                    self.send_json(200, call_openrouter_image(model, prompt, aspect_ratio, body.get("reference_image", "")))
             except RuntimeError as error:
                 self.send_json(502, {"error": str(error)})
             return

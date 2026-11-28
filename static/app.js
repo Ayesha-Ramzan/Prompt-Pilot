@@ -21,6 +21,9 @@ const state = {
   referenceImage: "",
   controller: null, // AbortController for the reply being written; Stop aborts it.
   editing: null, // index of the user message being edited in place
+  voiceEditing: null, // index of the voice result whose words are being edited
+  speakingIndex: null, // message currently played with the browser voice
+  replyTo: null, // { role, text, voice } of the message being replied to, shown above the composer
 };
 
 const elements = Object.fromEntries([
@@ -31,7 +34,7 @@ const elements = Object.fromEntries([
   "temperature", "temperature-value", "system-instructions", "save-preferences", "model-pill-name",
   "top-p", "top-p-value", "top-k", "top-k-value",
   "image-options", "image-model", "image-ratio", "voice-input", "reply-language", "reply-language-custom", "use-notes-toggle", "provider-select",
-  "image-model-settings", "refresh-image-models", "image-model-state", "voice-select", "attach-image", "reference-image-input", "reference-preview", "reference-preview-image", "remove-reference",
+  "image-model-settings", "refresh-image-models", "image-model-state", "voice-select", "attach-image", "reference-image-input", "reference-preview", "reference-preview-image", "remove-reference", "reply-chip", "reply-chip-label", "reply-chip-text", "reply-chip-close",
   "provider-help", "api-key-label", "output-switch", "toggle-options", "voice-options", "speech-model", "speech-voice", "speech-voice-label", "speech-note", "chat-search", "rail-search", "rail-history", "context-meter", "context-meter-percent", "context-meter-bar", "context-meter-fill", "context-meter-detail", "model-price-note", "provider-key-link",
 ].map((id) => [id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), document.getElementById(id)]));
 
@@ -325,8 +328,78 @@ function userActions(message, index) {
   }
   return `<div class="message-actions">
       <button type="button" class="message-action" data-copy-index="${index}" aria-label="Copy your message">▢ Copy</button>
+      <button type="button" class="message-action" data-reply-index="${index}" aria-label="Reply to this message">↩ Reply</button>
       ${canEdit(message) ? `<button type="button" class="message-action" data-edit-index="${index}" aria-label="Edit your message" ${state.busy ? "disabled" : ""}>✎ Edit</button>` : ""}
     </div>`;
+}
+
+const WAVE = Array.from({ length: 34 }, (_, i) => 22 + ((i * 37 + (i % 5) * 11) % 70));
+
+function voiceCard(message, index) {
+  const editing = state.voiceEditing === index;
+  const transcript = editing
+    ? `<div class="edit-box"><textarea class="edit-input" data-voice-edit-input="${index}" aria-label="Edit the spoken words" rows="2">${esc(message.content)}</textarea>
+        <div class="edit-actions"><button type="button" class="edit-cancel" data-voice-edit-cancel="${index}">Cancel</button><button type="button" class="edit-send" data-voice-edit-save="${index}">${message.voiceModel ? "Regenerate voice" : "Save and play"}</button></div></div>`
+    : `<p class="voice-transcript">“${esc(message.content)}”</p>`;
+  const audio = message.audioUrl ? safeAudioUrl(message.audioUrl) : "";
+  const tools = editing ? "" : `<div class="message-actions voice-actions">
+      <button type="button" class="message-action" data-voice-edit="${index}" ${state.busy ? "disabled" : ""}>✎ Edit words</button>
+      <button type="button" class="message-action" data-copy-index="${index}">▢ Copy words</button>
+      <button type="button" class="message-action" data-reply-index="${index}" title="Reply with a change, e.g. add “thank you” at the end">↩ Reply to change</button>
+      ${audio ? `<a class="message-action" href="${esc(audio)}" download="promptpilot-voice.${message.audioUrl.startsWith("data:audio/wav") ? "wav" : "mp3"}">⬇ Download</a>` : ""}
+    </div>`;
+  if (audio) {
+    return `<div class="voice-card ai"><div class="voice-info"><audio controls src="${esc(audio)}"></audio><small>${esc(message.voiceLabel || "AI voice")}</small></div></div>${transcript}${tools}`;
+  }
+  const playing = state.speakingIndex === index;
+  return `<div class="voice-card${playing ? " playing" : ""}">
+      <button type="button" class="voice-play" data-voice-play="${index}" aria-label="${playing ? "Stop voice" : "Play voice"}"><span class="${playing ? "stop-icon" : "play-icon"}" aria-hidden="true"></span></button>
+      <div class="voice-info"><div class="voice-wave" aria-hidden="true">${WAVE.map((h, i) => `<i style="--h:${h}%;--d:${(i % 7) * 0.09}s"></i>`).join("")}</div>
+        <small>${esc(message.voiceLabel || "Browser voice")} · plays on this device</small></div>
+    </div>${transcript}${tools}`;
+}
+
+function startVoiceEdit(index) {
+  if (state.busy) return;
+  window.speechSynthesis?.cancel();
+  markSpeaking(null);
+  state.voiceEditing = index;
+  renderMessages();
+}
+
+function cancelVoiceEdit() {
+  state.voiceEditing = null;
+  renderMessages();
+}
+
+// Save edited words: replay with the browser voice, or regenerate the AI voice file.
+async function saveVoiceEdit(index) {
+  const message = state.messages[index];
+  const editor = elements.conversation.querySelector(`[data-voice-edit-input="${index}"]`);
+  const words = editor ? editor.value.trim() : "";
+  if (!message || !words) return toast("Write the words to speak.", true);
+  state.voiceEditing = null;
+  if (!message.voiceModel) {
+    message.content = words;
+    saveMessages();
+    renderMessages();
+    speakAnswer(index);
+    return;
+  }
+  renderMessages();
+  setBusy(true, "Regenerating voice…");
+  try {
+    message.audioUrl = message.voiceModel === LOCAL_VOICE
+      ? await localVoice(words, message.voiceName || KOKORO_VOICES[0][0])
+      : (await api("/api/speech", { method: "POST", body: JSON.stringify({ model: message.voiceModel, text: words, voice: message.voiceName || "" }) })).audio_url;
+    message.content = words;
+  } catch (error) {
+    toast(`I couldn’t regenerate the voice. ${error.message}`, true);
+  } finally {
+    saveMessages();
+    renderMessages();
+    setBusy(false);
+  }
 }
 
 function renderMessages() {
@@ -335,16 +408,16 @@ function renderMessages() {
     <article class="message-row ${message.role === "user" ? "user-row" : "assistant-row"}${state.editing === index ? " editing" : ""}">
       <div class="message-avatar ${message.role === "user" ? "user-avatar" : "assistant-avatar"}">${message.role === "user" ? "Y" : "✳"}</div>
       <div class="message-body"><div class="message-meta"><strong>${message.role === "user" ? "You" : "PromptPilot"}</strong>${message.mode === "prompt" ? '<span class="prompt-tag">PROMPT BUILDER</span>' : ""}${message.stopped ? '<span class="stopped-tag">STOPPED</span>' : ""}</div>
-        ${state.editing === index ? "" : `<div class="message-content">${message.role === "assistant" ? (message.stopped && !message.content ? '<em class="stopped-note">You stopped this reply before any text arrived.</em>' : formatAnswer(message.content)) : esc(message.content)}</div>`}
+        ${message.mode === "voice-result" ? voiceCard(message, index) : state.editing === index ? "" : `${message.replyTo ? `<div class="reply-quote"><strong>↩ ${message.replyTo.role === "user" ? "You" : "PromptPilot"}</strong><span>${esc(message.replyTo.text.slice(0, 220))}${message.replyTo.text.length > 220 ? "…" : ""}</span></div>` : ""}<div class="message-content">${message.role === "assistant" ? (message.stopped && !message.content ? '<em class="stopped-note">You stopped this reply before any text arrived.</em>' : formatAnswer(message.content)) : esc(message.content)}</div>`}
         ${message.role === "user" ? userActions(message, index) : ""}
         ${message.sources?.length ? `<div class="source-list"><span class="source-heading">SOURCES · ${message.sources.length}</span>${message.sources.map((source, sourceIndex) => { const link = safeSourceUrl(source.url); const label = `<span class="source-number">S${sourceIndex + 1}</span><span><strong>${esc(source.title)}</strong><small>${esc(link ? link.hostname : "Link unavailable")}${link ? " ↗" : ""}</small></span>`; return link ? `<a class="source-card" href="${esc(link.href)}" target="_blank" rel="noreferrer">${label}</a>` : `<span class="source-card source-card-invalid">${label}</span>`; }).join("")}</div>` : ""}
-        ${message.imageUrl ? `<div class="generated-image"><a href="${esc(safeImageUrl(message.imageUrl))}" target="_blank" rel="noreferrer"><img src="${esc(safeImageUrl(message.imageUrl))}" alt="Generated image"><span>Open / download image ↗</span></a>${message.imageCost != null ? `<small>Reported image cost: $${Number(message.imageCost).toFixed(4)}</small>` : ""}</div>` : ""}
-        ${message.audioUrl ? `<div class="generated-audio"><audio controls src="${esc(safeAudioUrl(message.audioUrl))}"></audio><a href="${esc(safeAudioUrl(message.audioUrl))}" download="promptpilot-voice.${message.audioUrl.startsWith("data:audio/wav") ? "wav" : "mp3"}">Download audio</a></div>` : ""}
+        ${message.imageUrl ? `<div class="generated-image">${message.imageUrl.startsWith("data:") ? `<img src="${esc(safeImageUrl(message.imageUrl))}" alt="Generated image"><a class="image-download" href="${esc(safeImageUrl(message.imageUrl))}" download="promptpilot-image.${message.imageUrl.startsWith("data:image/png") ? "png" : message.imageUrl.startsWith("data:image/webp") ? "webp" : "jpg"}">⬇ Download image</a>` : `<a href="${esc(safeImageUrl(message.imageUrl))}" target="_blank" rel="noreferrer"><img src="${esc(safeImageUrl(message.imageUrl))}" alt="Generated image"><span>Open / download image ↗</span></a>`}${message.imageCost != null ? `<small>Reported image cost: $${Number(message.imageCost).toFixed(4)}</small>` : ""}</div>` : ""}
+        ${message.audioUrl && message.mode !== "voice-result" ? `<div class="generated-audio"><audio controls src="${esc(safeAudioUrl(message.audioUrl))}"></audio><a href="${esc(safeAudioUrl(message.audioUrl))}" download="promptpilot-voice.${message.audioUrl.startsWith("data:audio/wav") ? "wav" : "mp3"}">Download audio</a></div>` : ""}
         ${message.role === "user" && message.referenceImage ? `<div class="reference-message"><img src="${esc(safeImageUrl(message.referenceImage))}" alt="Attached reference image"><small>Reference image</small></div>` : ""}
         ${message.role === "assistant" && message.usage ? `<div class="usage-line">${formatUsage(message.usage)}</div>` : ""}
         ${message.role === "assistant" && message.mode === "image" && !message.imageUrl ? `<button class="generate-image-button" data-generate-image="${index}">Generate free image</button>` : ""}
-        ${message.role === "assistant" && message.content ? `<button class="speak-answer" data-speak-index="${index}">🔊 Read aloud</button>` : ""}
-        ${message.role === "assistant" && message.content ? `<button class="copy-answer" data-copy-index="${index}">▢ Copy answer</button>` : ""}
+        ${message.role === "assistant" && message.content && message.mode !== "voice-result" ? `<button class="speak-answer" data-speak-index="${index}">🔊 Read aloud</button>` : ""}
+        ${message.role === "assistant" && message.content && message.mode !== "voice-result" ? `<button class="copy-answer" data-copy-index="${index}">▢ Copy answer</button><button class="copy-answer reply-answer" data-reply-index="${index}">↩ Reply</button>` : ""}
       </div>
     </article>`).join("");
   elements.conversation.querySelectorAll("[data-copy-index]").forEach((button) => {
@@ -357,6 +430,9 @@ function renderMessages() {
         toast("Could not copy. Select the text and copy it instead.", true);
       }
     });
+  });
+  elements.conversation.querySelectorAll("[data-reply-index]").forEach((button) => {
+    button.addEventListener("click", () => setReply(Number(button.dataset.replyIndex)));
   });
   elements.conversation.querySelectorAll("[data-edit-index]").forEach((button) => {
     button.addEventListener("click", () => startEdit(Number(button.dataset.editIndex)));
@@ -380,6 +456,27 @@ function renderMessages() {
   elements.conversation.querySelectorAll("[data-generate-image]").forEach((button) => {
     button.addEventListener("click", () => generateImage(Number(button.dataset.generateImage)));
   });
+  elements.conversation.querySelectorAll("[data-voice-play]").forEach((button) => {
+    button.addEventListener("click", () => speakAnswer(Number(button.dataset.voicePlay)));
+  });
+  elements.conversation.querySelectorAll("[data-voice-edit]").forEach((button) => {
+    button.addEventListener("click", () => startVoiceEdit(Number(button.dataset.voiceEdit)));
+  });
+  elements.conversation.querySelectorAll("[data-voice-edit-cancel]").forEach((button) => {
+    button.addEventListener("click", cancelVoiceEdit);
+  });
+  elements.conversation.querySelectorAll("[data-voice-edit-save]").forEach((button) => {
+    button.addEventListener("click", () => saveVoiceEdit(Number(button.dataset.voiceEditSave)));
+  });
+  const voiceEditor = elements.conversation.querySelector("[data-voice-edit-input]");
+  if (voiceEditor) {
+    voiceEditor.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { event.preventDefault(); cancelVoiceEdit(); }
+      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); saveVoiceEdit(Number(voiceEditor.dataset.voiceEditInput)); }
+    });
+    voiceEditor.focus();
+    voiceEditor.setSelectionRange(voiceEditor.value.length, voiceEditor.value.length);
+  }
   elements.conversation.querySelectorAll("[data-speak-index]").forEach((button) => {
     button.addEventListener("click", () => speakAnswer(Number(button.dataset.speakIndex)));
   });
@@ -391,6 +488,49 @@ function renderMessages() {
     elements.conversation.scrollTop = elements.conversation.scrollHeight;
   }
   updateContextMeter();
+}
+
+// Reply with a reference, like quoting a message in a chat app.
+function setReply(index) {
+  const message = state.messages[index];
+  if (!message?.content) return;
+  const voice = message.mode === "voice-result";
+  state.replyTo = { role: message.role, text: message.content.slice(0, 1500), voice,
+    ...(voice ? { voiceModel: message.voiceModel || "", voiceName: message.voiceName || message.voiceURI || "", voiceLabel: message.voiceLabel || "" } : {}) };
+  if (voice && !(state.mode === "chat" && state.output === "voice")) {
+    setMode("chat");
+    elements.outputSwitch.querySelector('input[value="voice"]').click();
+  }
+  showReplyChip();
+  elements.messageInput.placeholder = voice
+    ? "Say what to change, e.g. add “thank you” at the end and remove “hello”"
+    : "Write your reply about this message…";
+  elements.messageInput.focus();
+}
+
+function showReplyChip() {
+  const ref = state.replyTo;
+  elements.replyChip.classList.toggle("hidden", !ref);
+  if (!ref) return;
+  elements.replyChipLabel.textContent = ref.voice ? "Changing this voice" : `Replying to ${ref.role === "user" ? "your message" : "PromptPilot"}`;
+  elements.replyChipText.textContent = ref.text.length > 160 ? `${ref.text.slice(0, 160)}…` : ref.text;
+}
+
+function clearReply() {
+  if (!state.replyTo) return;
+  state.replyTo = null;
+  showReplyChip();
+  setMode(state.mode); // restores the placeholder
+}
+
+// Ask the text model to apply a spoken-words change, e.g. "add X at the end, remove Y".
+async function rewriteSpokenWords(current, instruction) {
+  const result = await api("/api/chat", { method: "POST", body: JSON.stringify({
+    message: `You edit words that will be read aloud.\nCurrent words:\n"""${current}"""\n\nRequested change: ${instruction}\n\nReply with only the final words to read aloud, in the same language. No quotes, labels, or explanations.`,
+    mode: "chat", search_web: false, model: preferences.model, temperature: 0.2, top_p: preferences.topP, top_k: preferences.topK,
+    thinking_level: "off", system_instructions: "", reply_language: "auto", use_context: false, messages: [],
+  }) });
+  return String(result.answer || "").trim().replace(/^["“'”]+|["”'“]+$/g, "").trim();
 }
 
 function startEdit(index) {
@@ -416,7 +556,7 @@ function submitEdit(index) {
   state.editing = null;
   state.messages = state.messages.slice(0, index);
   saveMessages();
-  sendMessage({ text, mode: EDITABLE_MODES.has(original.mode) ? original.mode : state.mode, referenceImage: original.referenceImage || "" });
+  sendMessage({ text, mode: EDITABLE_MODES.has(original.mode) ? original.mode : state.mode, referenceImage: original.referenceImage || "", replyTo: original.replyTo || null });
 }
 
 function contextUsage(usage) {
@@ -485,8 +625,9 @@ function setMode(mode) {
   elements.outputSwitch.querySelector(`input[value="${state.output}"]`).checked = true;
   elements.imageOptions.classList.toggle("hidden", state.mode !== "image" && !generatingImage);
   elements.searchToggle.closest("label").classList.toggle("hidden", generatingMedia);
-  elements.toggleOptions.classList.toggle("hidden", generatingMedia);
-  if (generatingMedia) document.getElementById("reply-options").hidden = true;
+  // Image generation keeps Reply options so "Use my notes" can shape the picture.
+  elements.toggleOptions.classList.toggle("hidden", generatingVoice);
+  if (generatingVoice) document.getElementById("reply-options").hidden = true;
   elements.toggleOptions.setAttribute("aria-expanded", String(!document.getElementById("reply-options").hidden));
   const sendLabel = generatingImage ? "Generate image" : generatingVoice ? "Generate voice" : "Send message";
   if (elements.sendButton.classList.contains("is-stop")) elements.sendButton.dataset.label = sendLabel;
@@ -494,7 +635,7 @@ function setMode(mode) {
   elements.messageInput.placeholder = state.mode === "prompt" ? "Write a rough idea. I’ll turn it into a complete prompt…"
     : state.mode === "image" ? "Describe the image roughly. I’ll shape the image prompt…"
     : generatingImage ? "Paste an image prompt…"
-    : generatingVoice ? "Type the text you want spoken…"
+    : generatingVoice ? "Type the words to speak, or put them in \"quotes\"…"
     : "Paste a prompt or ask anything. I’ll reply directly…";
 }
 
@@ -612,12 +753,16 @@ async function loadImageModels() {
     const result = await api("/api/image-models");
     const options = result.models.length
       ? result.models.map((model) => `<option value="${esc(model.id)}" data-reference="${model.supports_reference}">${esc(model.name)} · ${esc(model.id)}${model.supports_reference ? " · reference images" : ""}</option>`).join("")
-      : '<option value="">Connect OpenRouter</option>';
+      : `<option value="">${result.connected === false ? "Connect OpenRouter" : "No free image model right now"}</option>`;
     elements.imageModel.innerHTML = options;
     elements.imageModelSettings.innerHTML = options;
-    elements.imageModelState.textContent = result.models.length
-      ? `${result.models.length} free image model${result.models.length > 1 ? "s" : ""} (checked $0). Gemini and Groq have no free image models.`
-      : "Connect OpenRouter to find free image models. Gemini and Groq have none.";
+    const openRouterCount = result.models.filter((model) => model.id !== "pollinations/free").length;
+    const usesPollinations = result.models[0]?.id === "pollinations/free";
+    elements.imageModelState.textContent = openRouterCount
+      ? `${openRouterCount} free OpenRouter image model${openRouterCount > 1 ? "s" : ""} (checked $0). The first one is used unless you pick another here.`
+      : `${result.connected === false ? "OpenRouter is not connected" : "OpenRouter lists no $0 image model right now"}, so Pollinations is used: free, no key, small watermark. Your image prompt is sent to Pollinations.`;
+    const note = elements.imageOptions.querySelector("small");
+    if (note) note.textContent = usesPollinations ? "Free · Pollinations · prompt is sent to pollinations.ai" : "Free · checked $0 OpenRouter model";
   } catch (error) {
     elements.imageModel.innerHTML = `<option value="">${esc(error.message)}</option>`;
     elements.imageModelSettings.innerHTML = `<option value="">${esc(error.message)}</option>`;
@@ -628,12 +773,12 @@ async function loadImageModels() {
 async function generateImage(index) {
   const message = state.messages[index];
   const model = elements.imageModel.value;
-  if (!model) return toast("Choose an image model first", true);
+  if (!model) return toast("No free image model is available on OpenRouter right now. Connect OpenRouter in Settings, or try again later.", true);
   if (message.referenceImage && elements.imageModel.selectedOptions[0]?.dataset.reference === "false") return toast("This image model does not support reference images. Choose one marked “reference images”.", true);
   const button = elements.conversation.querySelector(`[data-generate-image="${index}"]`);
   if (button) { button.disabled = true; button.textContent = "Generating image…"; }
   try {
-    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: imagePromptFrom(message.content), aspect_ratio: elements.imageRatio.value, reference_image: message.referenceImage || "" }) });
+    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: imagePromptFrom(message.content), aspect_ratio: elements.imageRatio.value, reference_image: message.referenceImage || "", use_context: elements.useNotesToggle.checked }) });
     message.imageUrl = result.url;
     message.imageCost = result.cost;
     renderMessages();
@@ -646,7 +791,7 @@ async function generateImage(index) {
 async function generateImageFromPrompt(promptText) {
   const model = elements.imageModel.value;
   const referenceImage = state.referenceImage;
-  if (!model) return toast("Choose an image model first", true);
+  if (!model) return toast("No free image model is available on OpenRouter right now. Connect OpenRouter in Settings, or try again later.", true);
   if (referenceImage && elements.imageModel.selectedOptions[0]?.dataset.reference === "false") return toast("This image model does not support reference images. Choose one marked “reference images”.", true);
   state.messages.push({ role: "user", content: promptText, mode: "generate-image", ...(referenceImage ? { referenceImage } : {}) });
   elements.messageInput.value = "";
@@ -655,7 +800,7 @@ async function generateImageFromPrompt(promptText) {
   renderMessages();
   setBusy(true, "Generating image…");
   try {
-    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: promptText, aspect_ratio: elements.imageRatio.value, reference_image: referenceImage }) });
+    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: promptText, aspect_ratio: elements.imageRatio.value, reference_image: referenceImage, use_context: elements.useNotesToggle.checked }) });
     state.messages.push({ role: "assistant", content: `Image generated with ${model}.`, mode: "image-result", imageUrl: result.url, imageCost: result.cost });
     clearReferenceImage();
   } catch (error) {
@@ -667,6 +812,73 @@ async function generateImageFromPrompt(promptText) {
   }
 }
 
+// Offline voice: Kokoro-82M (Apache-2.0) runs inside this browser through kokoro-js.
+// It loads only when chosen; the ~80 MB model is downloaded once, then cached by the browser.
+// The text never leaves this device.
+const LOCAL_VOICE = "local:kokoro";
+const KOKORO_VOICES = [
+  ["af_heart", "Heart · US female"], ["af_bella", "Bella · US female"], ["af_nicole", "Nicole · US female"],
+  ["am_michael", "Michael · US male"], ["am_fenrir", "Fenrir · US male"],
+  ["bf_emma", "Emma · UK female"], ["bm_george", "George · UK male"],
+];
+let kokoroLoader = null;
+
+function loadKokoro(onProgress) {
+  if (!kokoroLoader) {
+    kokoroLoader = import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm")
+      .then(({ KokoroTTS }) => KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
+        dtype: "q8",
+        device: "wasm",
+        progress_callback: (event) => kokoroLoader.onProgress?.(event),
+      }))
+      .catch((error) => { kokoroLoader = null; throw error; });
+  }
+  kokoroLoader.onProgress = onProgress;
+  return kokoroLoader;
+}
+
+function wavDataUrl(samples, sampleRate) {
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (offset, value) => [...value].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
+  text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVE");
+  text(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, "data"); view.setUint32(40, samples.length * 2, true);
+  samples.forEach((sample, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sample)) * 0x7fff, true));
+  const bytes = new Uint8Array(view.buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:audio/wav;base64,${btoa(binary)}`;
+}
+
+// Kokoro handles short passages best, so speak sentence-sized pieces and join them.
+async function localVoice(text, voice) {
+  const files = {};
+  const tts = await loadKokoro((event) => {
+    if (event.status !== "progress" || !event.total) return;
+    files[event.file] = [event.loaded, event.total];
+    const [loaded, total] = Object.values(files).reduce(([a, b], [c, d]) => [a + c, b + d], [0, 0]);
+    elements.busyLabel.textContent = `Setting up the offline voice (one time, nothing is saved to Downloads)… ${Math.round((100 * loaded) / total)}%`;
+  });
+  elements.busyLabel.textContent = "Generating voice on this device…";
+  const pieces = text.match(/[^.!?…\n]+[.!?…]*\s*/g)?.reduce((chunks, sentence) => {
+    const last = chunks[chunks.length - 1];
+    if (last != null && last.length + sentence.length <= 280) chunks[chunks.length - 1] = last + sentence;
+    else chunks.push(sentence);
+    return chunks;
+  }, []).map((piece) => piece.trim()).filter(Boolean) || [text];
+  const parts = [];
+  let sampleRate = 24000;
+  for (const piece of pieces) {
+    const audio = await tts.generate(piece, { voice });
+    sampleRate = audio.sampling_rate;
+    parts.push(audio.audio, new Float32Array(Math.round(sampleRate * 0.12)));
+  }
+  const samples = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));
+  parts.reduce((offset, part) => { samples.set(part, offset); return offset + part.length; }, 0);
+  return wavDataUrl(samples, sampleRate);
+}
+
 async function loadSpeechModels() {
   try {
     state.speechModels = (await api("/api/speech-models")).models;
@@ -674,12 +886,20 @@ async function loadSpeechModels() {
     state.speechModels = [];
   }
   const selected = localStorage.getItem("promptpilot.speechModel") || "";
-  elements.speechModel.innerHTML = '<option value="">Browser voice · free</option>' + state.speechModels.map((model) => `<option value="${esc(model.id)}">${esc(model.name)}</option>`).join("");
-  elements.speechModel.value = state.speechModels.some((model) => model.id === selected) ? selected : "";
+  elements.speechModel.innerHTML = '<option value="">Browser voice · free</option>'
+    + `<option value="${LOCAL_VOICE}">Offline voice · Kokoro · free, downloadable</option>`
+    + state.speechModels.map((model) => `<option value="${esc(model.id)}">${esc(model.name)}</option>`).join("");
+  elements.speechModel.value = selected === LOCAL_VOICE || state.speechModels.some((model) => model.id === selected) ? selected : "";
   updateSpeechVoices();
 }
 
 function updateSpeechVoices() {
+  if (elements.speechModel.value === LOCAL_VOICE) {
+    elements.speechVoice.innerHTML = KOKORO_VOICES.map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join("");
+    elements.speechVoiceLabel.classList.remove("hidden");
+    elements.speechNote.textContent = "Runs in this browser · English voices · downloads an ~80 MB free model once · your text stays on this device";
+    return;
+  }
   const model = state.speechModels.find((item) => item.id === elements.speechModel.value);
   const browserVoices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
   const options = model ? model.voices.map((voice) => [voice, voice]) : [["", "Default"], ...browserVoices.map((voice) => [voice.voiceURI, `${voice.name} · ${voice.lang}`])];
@@ -689,17 +909,52 @@ function updateSpeechVoices() {
   elements.speechNote.textContent = model ? "Free AI voice · downloadable · text is sent to OpenRouter" : state.speechModels.length ? "Plays on this device" : "Plays on this device · connect OpenRouter for free AI voices";
 }
 
+// Words to speak: anything in "double quotes" (or “curly” / «guillemet» quotes) wins;
+// otherwise the part after an instruction such as `voice banao: …`; otherwise the whole text.
+function extractSpokenText(text) {
+  const quoted = [...text.matchAll(/"([^"]+)"|“([^”]+)”|«([^»]+)»/g)]
+    .map((match) => (match[1] || match[2] || match[3]).trim())
+    .filter(Boolean);
+  if (quoted.length) return quoted.join(" ");
+  const instruction = text.match(/^[^:\n]{0,80}\b(say|speak|read|voice|audio|bolo|bol|boliye|bolna|parho|padho|awaz|awaaz|generate)\b[^:\n]*:\s*([\s\S]+)$/i);
+  if (instruction) return instruction[2].trim();
+  return text.trim();
+}
+
 async function generateVoice(text) {
-  const model = elements.speechModel.value;
-  state.messages.push({ role: "user", content: text, mode: "generate-voice" });
+  const replyTo = state.replyTo;
+  // A change to an earlier voice keeps that voice's engine and speaker.
+  const keep = replyTo?.voice ? replyTo : null;
+  const model = keep ? keep.voiceModel : elements.speechModel.value;
+  const voiceValue = keep ? keep.voiceName : elements.speechVoice.value;
+  let spoken = replyTo ? "" : extractSpokenText(text);
+  if (!replyTo && !spoken) return toast("Write the words to speak, for example: \"Welcome to PromptPilot\".", true);
+  const voiceLabel = elements.speechVoice.selectedOptions[0]?.textContent || "Default";
+  const sameLabel = (fallback) => (keep?.voiceLabel || fallback);
+  state.messages.push({ role: "user", content: text, mode: "generate-voice", ...(replyTo ? { replyTo: { role: replyTo.role, text: replyTo.text } } : {}) });
   elements.messageInput.value = "";
   fitComposer();
+  clearReply();
   saveMessages();
   renderMessages();
+  if (replyTo) {
+    setBusy(true, "Applying your change to the words…");
+    try {
+      spoken = await rewriteSpokenWords(replyTo.text, text);
+      if (!spoken) throw new Error("The model returned no words.");
+    } catch (error) {
+      state.messages.push({ role: "assistant", content: `I couldn’t apply that change. ${error.message}` });
+      saveMessages();
+      renderMessages();
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+  }
   if (!model) {
-    // Browser voice: speak the user's own text; "Read aloud" replays it.
-    elements.voiceSelect.value = elements.speechVoice.value;
-    state.messages.push({ role: "assistant", content: text, mode: "voice-result" });
+    // Browser voice: plays on this device from the voice card.
+    if (!keep) elements.voiceSelect.value = voiceValue;
+    state.messages.push({ role: "assistant", content: spoken, mode: "voice-result", voiceLabel: sameLabel(`Browser voice · ${voiceLabel}`), voiceURI: voiceValue });
     saveMessages();
     renderMessages();
     elements.chatView.classList.add("has-messages");
@@ -708,8 +963,14 @@ async function generateVoice(text) {
   }
   setBusy(true, "Generating voice…");
   try {
-    const result = await api("/api/speech", { method: "POST", body: JSON.stringify({ model, text, voice: elements.speechVoice.value }) });
-    state.messages.push({ role: "assistant", content: text, mode: "voice-result", audioUrl: result.audio_url });
+    if (model === LOCAL_VOICE) {
+      const voice = voiceValue || KOKORO_VOICES[0][0];
+      const audioUrl = await localVoice(spoken, voice);
+      state.messages.push({ role: "assistant", content: spoken, mode: "voice-result", audioUrl, voiceModel: model, voiceName: voice, voiceLabel: sameLabel(`Offline voice · Kokoro · ${elements.speechVoice.selectedOptions[0]?.textContent || voice}`) });
+      return;
+    }
+    const result = await api("/api/speech", { method: "POST", body: JSON.stringify({ model, text: spoken, voice: voiceValue }) });
+    state.messages.push({ role: "assistant", content: spoken, mode: "voice-result", audioUrl: result.audio_url, voiceModel: model, voiceName: voiceValue, voiceLabel: sameLabel(`AI voice · ${elements.speechModel.selectedOptions[0]?.textContent || model}`) });
   } catch (error) {
     state.messages.push({ role: "assistant", content: `I couldn’t generate the voice. ${error.message}` });
   } finally {
@@ -836,14 +1097,31 @@ function formatUsage(usage) {
   return text;
 }
 
+function markSpeaking(index) {
+  state.speakingIndex = index;
+  elements.conversation.querySelectorAll("[data-voice-play]").forEach((button) => {
+    const playing = Number(button.dataset.voicePlay) === index;
+    button.closest(".voice-card")?.classList.toggle("playing", playing);
+    button.setAttribute("aria-label", playing ? "Stop voice" : "Play voice");
+    button.innerHTML = playing ? '<span class="stop-icon" aria-hidden="true"></span>' : '<span class="play-icon" aria-hidden="true"></span>';
+  });
+}
+
+// Plays a message with the browser voice. Pressing the same voice card again stops it.
 function speakAnswer(index) {
   if (!window.speechSynthesis) return toast("Speech output is unavailable in this browser", true);
-  const answer = state.messages[index]?.content;
+  const message = state.messages[index];
+  const answer = message?.content;
   if (!answer) return;
+  const wasPlaying = state.speakingIndex === index;
   window.speechSynthesis.cancel();
+  markSpeaking(null);
+  if (wasPlaying) return;
   const utterance = new SpeechSynthesisUtterance(answer);
-  const selectedVoice = elements.voiceSelect.value;
+  const selectedVoice = message.voiceURI ?? elements.voiceSelect.value;
   if (selectedVoice) utterance.voice = window.speechSynthesis.getVoices().find((voice) => voice.voiceURI === selectedVoice) || null;
+  utterance.onend = utterance.onerror = () => { if (state.speakingIndex === index) markSpeaking(null); };
+  markSpeaking(index);
   window.speechSynthesis.speak(utterance);
 }
 
@@ -947,7 +1225,12 @@ async function sendMessage(options = {}) {
   }
   if (referenceImage && elements.modelSelect.selectedOptions[0]?.dataset.vision === "false") return toast("The selected text model does not accept image input. Choose a vision-capable model or remove the image.", true);
   const userText = text || "Use this image as a reference and help me create a prompt for it.";
-  state.messages.push({ role: "user", content: userText, mode: requestMode, ...(referenceImage ? { referenceImage } : {}) });
+  const replyTo = fromComposer ? state.replyTo : options.replyTo || null;
+  state.messages.push({ role: "user", content: userText, mode: requestMode, ...(referenceImage ? { referenceImage } : {}), ...(replyTo ? { replyTo: { role: replyTo.role, text: replyTo.text } } : {}) });
+  if (fromComposer) clearReply();
+  const modelMessage = replyTo
+    ? `Replying to this earlier ${replyTo.role === "user" ? "message of mine" : "answer of yours"}:\n"""${replyTo.text}"""\n\n${userText}`
+    : userText;
   if (fromComposer) {
     elements.messageInput.value = "";
     elements.messageInput.style.height = "auto";
@@ -960,7 +1243,7 @@ async function sendMessage(options = {}) {
   setBusy(true, elements.searchToggle.checked ? "Searching and shaping a clear answer…" : "Shaping a clear answer…", true);
   try {
     const result = await streamChat({
-        message: userText,
+        message: modelMessage,
         reference_image: referenceImage,
         mode: requestMode,
         search_web: elements.searchToggle.checked,
@@ -1295,3 +1578,8 @@ syncGenerationControls();
 elements.systemInstructions.value = preferences.systemInstructions;
 if (state.messages.length) elements.chatView.classList.add("has-messages");
 updateStatus().then(() => Promise.all([loadModels(), loadImageModels(), loadSpeechModels()]));
+
+elements.replyChipClose.addEventListener("click", () => { clearReply(); elements.messageInput.focus(); });
+elements.messageInput.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state.replyTo && !state.controller) { event.preventDefault(); clearReply(); }
+});

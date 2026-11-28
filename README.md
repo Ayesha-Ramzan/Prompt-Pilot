@@ -6,7 +6,7 @@ It runs on your own computer, uses only Python's standard library and plain Java
 
 ## Demo video
 
-[▶ Watch the 30-second PromptPilot demo](docs/promptpilot-demo.mp4)
+https://github.com/user-attachments/assets/d47a6807-2ab7-407e-9710-d42f6edf7575
 
 A short tour of the prompt builder, web research with sources, Prompt Studio, the guided tour, private settings, and the phone layout.
 

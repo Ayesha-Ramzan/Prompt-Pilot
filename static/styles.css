@@ -3533,3 +3533,10 @@ html[data-theme] .send-button.is-stop:hover {
 .image-download:hover { text-decoration: underline; }
 .generated-image .image-download { margin-right: 14px; }
 .generated-image .image-download + small { display: inline-block; }
+
+.media-missing {
+  margin: 8px 0 0;
+  color: var(--subtle);
+  font-size: 12px;
+  font-style: italic;
+}

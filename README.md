@@ -85,6 +85,19 @@ These are instructions sent with each request, not model training, so a small mo
 - There is no free music generation. Some music models show a $0 headline price but charge per output, so they are excluded.
 - Web search reads DuckDuckGo's HTML results. It can be rate-limited, or break if the page layout changes.
 
+## Tests
+
+The tests use a temporary database and fake providers. They never read `data/`, use your keys, or reach the internet. The app itself still has no dependencies.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest                      # everything
+.venv/bin/python -m pytest tests/test_api.py    # backend only, no browser
+```
+
+Browser tests use the installed Google Chrome. Without it, run `.venv/bin/playwright install chromium` and remove `channel="chrome"` in `tests/test_e2e.py`.
+
 ## Project structure
 
 ```text

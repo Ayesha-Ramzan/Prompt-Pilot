@@ -4,3 +4,4 @@ data/
 .env
 .ui-backup/
 .mlai/
+.venv/

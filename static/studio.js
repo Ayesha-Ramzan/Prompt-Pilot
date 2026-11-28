@@ -130,7 +130,9 @@ async function api(path, body) {
   const response = await fetch(path, body === undefined ? {} : {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
   });
-  const result = await response.json();
+  const result = await response.json().catch(() => {
+    throw new Error(`The server sent an unreadable reply (HTTP ${response.status}).`);
+  });
   if (!response.ok) throw new Error(result.error || "Request failed.");
   return result;
 }

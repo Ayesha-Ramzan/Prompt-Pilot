@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import http.client
 import io
 import ipaddress
 import json
@@ -10,6 +11,7 @@ import os
 import re
 import socket
 import sqlite3
+import sys
 import threading
 import time
 import wave
@@ -70,9 +72,19 @@ _provider_model_cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
 PROVIDER_MODEL_TTL = 300
 
 
+class ClosingConnection(sqlite3.Connection):
+    """sqlite3's "with" block only commits or rolls back; this one also closes the file."""
+
+    def __exit__(self, *exc_info):
+        try:
+            return super().__exit__(*exc_info)
+        finally:
+            self.close()
+
+
 def connect_db() -> sqlite3.Connection:
     DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    connection = sqlite3.connect(DATABASE, timeout=15)
+    connection = sqlite3.connect(DATABASE, timeout=15, factory=ClosingConnection)
     os.chmod(DATA_DIR, 0o700)
     os.chmod(DATABASE, 0o600)
     connection.row_factory = sqlite3.Row
@@ -210,9 +222,15 @@ def request_provider_json(url: str, provider: str, api_key: str, body: dict | No
 
 class SafeRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, new_url):
-        if is_public_web_url(new_url):
-            return super().redirect_request(request, response, code, message, headers, new_url)
-        return None
+        if not is_public_web_url(new_url):
+            return None
+        redirected = super().redirect_request(request, response, code, message, headers, new_url)
+        if redirected is not None and urlparse(new_url).netloc.lower() != urlparse(request.full_url).netloc.lower():
+            # urllib copies every header; API keys must never follow a redirect to another host.
+            for name in list(redirected.headers):
+                if name.lower() in {"authorization", "x-goog-api-key"}:
+                    del redirected.headers[name]
+        return redirected
 
 
 def search_web(query: str) -> list[dict[str, str]]:
@@ -468,7 +486,7 @@ def call_openrouter_speech(model: str, text: str, voice: str) -> dict:
     request = Request("https://openrouter.ai/api/v1/audio/speech", data=json.dumps(request_body).encode("utf-8"),
                       headers=provider_headers("openrouter", api_key), method="POST")
     try:
-        with build_opener().open(request, timeout=120) as response:
+        with build_opener(SafeRedirectHandler).open(request, timeout=120) as response:
             content_type = response.headers.get("Content-Type", "")
             audio = response.read(12_000_000)
     except HTTPError as error:
@@ -510,7 +528,7 @@ def stream_provider_events(url: str, provider: str, api_key: str, body: dict):
     except HTTPError as error:
         details = error.read(6000).decode("utf-8", errors="replace")
         raise RuntimeError(f"{name} returned HTTP {error.code}: {details}") from error
-    except (URLError, TimeoutError) as error:
+    except (OSError, http.client.HTTPException) as error:
         raise RuntimeError(f"Could not reach {name}: {error}") from error
 
 
@@ -734,7 +752,7 @@ def call_openrouter_image(model: str, prompt: str, aspect_ratio: str, reference_
         method="POST",
     )
     try:
-        with build_opener().open(request, timeout=180) as response:
+        with build_opener(SafeRedirectHandler).open(request, timeout=180) as response:
             payload = json.loads(response.read(12_000_000).decode("utf-8"))
     except HTTPError as error:
         details = error.read(5000).decode("utf-8", errors="replace")
@@ -907,7 +925,12 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            raise ValueError("Invalid Content-Length header.") from None
+        if length < 0:
+            raise ValueError("Invalid Content-Length header.")
         if length > MAX_BODY_BYTES:
             raise ValueError("Request is too large.")
         raw = self.rfile.read(length)
@@ -916,7 +939,35 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Expected a JSON object.")
         return body
 
+    def guarded(self, handle) -> None:
+        """Answer every request, even when a handler hits an unexpected error."""
+        self.streaming = False
+        try:
+            handle()
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # The browser went away.
+        except Exception as error:
+            # Log only the error type: messages can contain prompts, notes, or keys.
+            print(f"Unhandled {type(error).__name__} while serving {urlparse(self.path).path}", file=sys.stderr)
+            message = "PromptPilot hit an internal error. Try again."
+            try:
+                if self.streaming:
+                    self.send_stream_line({"error": message})
+                else:
+                    self.send_json(500, {"error": message})
+            except OSError:
+                pass
+
     def do_GET(self) -> None:
+        self.guarded(self.handle_get)
+
+    def do_POST(self) -> None:
+        self.guarded(self.handle_post)
+
+    def do_DELETE(self) -> None:
+        self.guarded(self.handle_delete)
+
+    def handle_get(self) -> None:
         if not self.request_is_local():
             return
         if self.path == "/api/studio/providers":
@@ -986,13 +1037,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(404, {"error": "Not found"})
 
-    def do_POST(self) -> None:
+    def handle_post(self) -> None:
         if not self.request_is_local():
             return
         global _provider_config, _model_cache, _model_cache_updated
         try:
             body = self.read_json()
-        except (ValueError, json.JSONDecodeError) as error:
+        except (ValueError, RecursionError) as error:
             self.send_json(400, {"error": str(error)})
             return
 
@@ -1060,7 +1111,10 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(model, str) or not isinstance(prompt, str) or not prompt.strip():
                 self.send_json(400, {"error": "Choose an image model and provide a prompt."})
                 return
-            if aspect_ratio not in {"1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"}:
+            if not isinstance(body.get("reference_image", ""), str):
+                self.send_json(400, {"error": "Reference image must be PNG, JPEG, or WebP."})
+                return
+            if not isinstance(aspect_ratio, str) or aspect_ratio not in {"1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"}:
                 self.send_json(400, {"error": "Choose a supported aspect ratio."})
                 return
             prompt = prompt.strip()
@@ -1119,6 +1173,12 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(message, str) or not message.strip():
                 self.send_json(400, {"error": "Write a message first."})
                 return
+            if not isinstance(body.get("mode", ""), str):
+                self.send_json(400, {"error": "Choose a supported mode."})
+                return
+            if not isinstance(body.get("reference_image", ""), str):
+                self.send_json(400, {"error": "Reference image must be PNG, JPEG, or WebP."})
+                return
             try:
                 memories = context_for(message) if body.get("use_context") is True else []
                 sources: list[dict[str, str]] = []
@@ -1161,14 +1221,14 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     top_p = float(body.get("top_p", 0.95))
                     top_k = int(body.get("top_k", 40))
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     self.send_json(400, {"error": "Top-P must be between 0 and 1 and Top-K must be a positive whole number."})
                     return
                 if not 0 < top_p <= 1 or not 1 <= top_k <= 100:
                     self.send_json(400, {"error": "Top-P must be between 0 and 1 and Top-K must be from 1 to 100."})
                     return
                 effort = body.get("thinking_level", "off")
-                if effort not in {"off", "low", "medium", "high"}:
+                if not isinstance(effort, str) or effort not in {"off", "low", "medium", "high"}:
                     self.send_json(400, {"error": "Choose a thinking level of off, low, medium, or high."})
                     return
                 if effort != "off":
@@ -1186,7 +1246,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self.send_json(502, {"error": str(error)})
             except (BrokenPipeError, ConnectionResetError):
-                pass  # The browser closed the page while the reply was streaming.
+                if self.streaming:  # If the browser itself left, this write fails and the guard ignores it.
+                    self.send_stream_line({"error": "The connection dropped before the reply finished."})
+                else:
+                    raise
             except (OSError, URLError, HTTPError, TimeoutError, ValueError) as error:
                 if self.streaming:
                     self.send_stream_line({"error": str(error)})
@@ -1196,7 +1259,7 @@ class Handler(BaseHTTPRequestHandler):
 
         self.send_json(404, {"error": "Not found"})
 
-    def do_DELETE(self) -> None:
+    def handle_delete(self) -> None:
         if not self.request_is_local():
             return
         path, _, query = self.path.partition("?")
@@ -1206,6 +1269,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             item_id = int(parse_qs(query).get("id", [""])[0])
         except ValueError:
+            item_id = -1
+        if not 0 < item_id < 2**63:
             self.send_json(400, {"error": "Choose a saved item to remove."})
             return
         with connect_db() as connection:

@@ -4,19 +4,11 @@ A local-first prompt and research assistant. Turn a rough idea into a clear, cop
 
 It runs on your own computer, uses only Python's standard library and plain JavaScript, and has no build step.
 
-## Screenshots
+## Demo video
 
-**Assistant with the sidebar open**
+[▶ Watch the 30-second PromptPilot demo](docs/promptpilot-demo.mp4)
 
-![Assistant with the sidebar open](docs/screenshots/sidebar-shown.png)
-
-**Sidebar hidden as an icon rail**
-
-![Assistant with the sidebar hidden](docs/screenshots/sidebar-hidden.png)
-
-**Home page**
-
-![PromptPilot home page](docs/screenshots/home.png)
+A short tour of the prompt builder, web research with sources, Prompt Studio, the guided tour, private settings, and the phone layout.
 
 ## Quick start
 
@@ -103,7 +95,7 @@ static/
   guide.js           Guided tour
   styles.css         Assistant and home styles
   studio.html/js/css Prompt Studio, shown inside the assistant
-docs/screenshots/    Images used in this README
+docs/promptpilot-demo.mp4  Demo video linked from this README
 AGENTS.md            Contributor rules
 ```
 

@@ -902,9 +902,6 @@ h1 em {
   }
 }
 @media(max-width:680px) {
-  .history-label {
-    display: none;
-  }
   .reference-preview {
     margin-bottom: 7px;
   }
@@ -2824,12 +2821,12 @@ html[data-theme] .sidebar .model-pill {
     left: 0;
     width: min(290px, 86vw);
     border-radius: 0;
-    transition: transform .25s ease, visibility .25s;
+    transition: left .25s ease, visibility .25s;
   }
   .app-shell.sidebar-closed .sidebar {
     visibility: hidden;
     overflow: visible;
-    transform: translateX(-102%);
+    left: calc(-1 * min(290px, 86vw));
   }
   .app-shell.guide-running .sidebar {
     transition: none;
@@ -2846,7 +2843,7 @@ html[data-theme] .sidebar .model-pill {
     visibility: visible;
     position: fixed;
     top: 12px;
-    left: calc(102% + 12px);
+    left: 12px;
     border-color: var(--stroke);
     background: var(--panel);
   }
@@ -3279,4 +3276,117 @@ html[data-theme="sage"] :is(.history-label, .quick-starts h2, .sample figcaption
 }
 .composer:has(.composer-tools.tools-closed) .options-strip {
   display: none;
+}
+
+/* Stop while a reply is being written */
+.send-button.is-stop,
+html[data-theme] .send-button.is-stop {
+  background: var(--ink);
+  color: #fff;
+  cursor: pointer;
+  opacity: 1;
+}
+html[data-theme] .send-button.is-stop:hover {
+  background: var(--accent-deep);
+}
+.stop-icon {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: auto;
+  border-radius: 3px;
+  background: currentColor;
+}
+.stopped-tag {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  color: var(--subtle);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+.stopped-note {
+  color: var(--subtle);
+}
+
+/* Copy and edit for your own messages */
+.message-actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 9px;
+}
+.message-action {
+  border: 0;
+  background: transparent;
+  padding: 3px 0;
+  color: var(--subtle);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.message-action:hover:not(:disabled) {
+  color: var(--accent);
+}
+.message-action:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.message-action:focus-visible,
+.edit-actions button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.edit-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.edit-input {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-line, var(--stroke));
+  border-radius: var(--r-sm, 10px);
+  background: var(--panel, #fff);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.5;
+}
+.edit-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.edit-actions button {
+  padding: 7px 14px;
+  border-radius: var(--r-sm, 10px);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.edit-cancel {
+  border: 1px solid var(--stroke);
+  background: var(--panel, #fff);
+  color: var(--ink);
+}
+.edit-send {
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: #fff;
+}
+.edit-send:hover {
+  background: var(--accent-deep);
+}
+.edit-note {
+  color: var(--subtle);
+  font-size: 11px;
 }

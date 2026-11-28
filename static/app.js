@@ -19,6 +19,8 @@ const state = {
   chatId: storedChats[0]?.id || null,
   messages: storedChats[0]?.messages || [],
   referenceImage: "",
+  controller: null, // AbortController for the reply being written; Stop aborts it.
+  editing: null, // index of the user message being edited in place
 };
 
 const elements = Object.fromEntries([
@@ -312,37 +314,109 @@ function renderHistory() {
   }));
 }
 
+const EDITABLE_MODES = new Set(["prompt", "image", "chat"]);
+const canEdit = (message) => message.role === "user" && (message.mode == null || EDITABLE_MODES.has(message.mode)) && message.content !== "/usage";
+
+function userActions(message, index) {
+  if (state.editing === index) {
+    return `<div class="edit-box"><textarea class="edit-input" data-edit-input="${index}" aria-label="Edit your message" rows="3">${esc(message.content)}</textarea>
+      <div class="edit-actions"><button type="button" class="edit-cancel" data-edit-cancel="${index}">Cancel</button><button type="button" class="edit-send" data-edit-send="${index}">Send</button></div>
+      <small class="edit-note">Sending replaces this message and every reply after it.</small></div>`;
+  }
+  return `<div class="message-actions">
+      <button type="button" class="message-action" data-copy-index="${index}" aria-label="Copy your message">▢ Copy</button>
+      ${canEdit(message) ? `<button type="button" class="message-action" data-edit-index="${index}" aria-label="Edit your message" ${state.busy ? "disabled" : ""}>✎ Edit</button>` : ""}
+    </div>`;
+}
+
 function renderMessages() {
   elements.welcome.classList.toggle("hidden", state.messages.length > 0);
   elements.conversation.innerHTML = state.messages.map((message, index) => `
-    <article class="message-row ${message.role === "user" ? "user-row" : "assistant-row"}">
+    <article class="message-row ${message.role === "user" ? "user-row" : "assistant-row"}${state.editing === index ? " editing" : ""}">
       <div class="message-avatar ${message.role === "user" ? "user-avatar" : "assistant-avatar"}">${message.role === "user" ? "Y" : "✳"}</div>
-      <div class="message-body"><div class="message-meta"><strong>${message.role === "user" ? "You" : "PromptPilot"}</strong>${message.mode === "prompt" ? '<span class="prompt-tag">PROMPT BUILDER</span>' : ""}</div>
-        <div class="message-content">${message.role === "assistant" ? formatAnswer(message.content) : esc(message.content)}</div>
+      <div class="message-body"><div class="message-meta"><strong>${message.role === "user" ? "You" : "PromptPilot"}</strong>${message.mode === "prompt" ? '<span class="prompt-tag">PROMPT BUILDER</span>' : ""}${message.stopped ? '<span class="stopped-tag">STOPPED</span>' : ""}</div>
+        ${state.editing === index ? "" : `<div class="message-content">${message.role === "assistant" ? (message.stopped && !message.content ? '<em class="stopped-note">You stopped this reply before any text arrived.</em>' : formatAnswer(message.content)) : esc(message.content)}</div>`}
+        ${message.role === "user" ? userActions(message, index) : ""}
         ${message.sources?.length ? `<div class="source-list"><span class="source-heading">SOURCES · ${message.sources.length}</span>${message.sources.map((source, sourceIndex) => { const link = safeSourceUrl(source.url); const label = `<span class="source-number">S${sourceIndex + 1}</span><span><strong>${esc(source.title)}</strong><small>${esc(link ? link.hostname : "Link unavailable")}${link ? " ↗" : ""}</small></span>`; return link ? `<a class="source-card" href="${esc(link.href)}" target="_blank" rel="noreferrer">${label}</a>` : `<span class="source-card source-card-invalid">${label}</span>`; }).join("")}</div>` : ""}
         ${message.imageUrl ? `<div class="generated-image"><a href="${esc(safeImageUrl(message.imageUrl))}" target="_blank" rel="noreferrer"><img src="${esc(safeImageUrl(message.imageUrl))}" alt="Generated image"><span>Open / download image ↗</span></a>${message.imageCost != null ? `<small>Reported image cost: $${Number(message.imageCost).toFixed(4)}</small>` : ""}</div>` : ""}
         ${message.audioUrl ? `<div class="generated-audio"><audio controls src="${esc(safeAudioUrl(message.audioUrl))}"></audio><a href="${esc(safeAudioUrl(message.audioUrl))}" download="promptpilot-voice.${message.audioUrl.startsWith("data:audio/wav") ? "wav" : "mp3"}">Download audio</a></div>` : ""}
         ${message.role === "user" && message.referenceImage ? `<div class="reference-message"><img src="${esc(safeImageUrl(message.referenceImage))}" alt="Attached reference image"><small>Reference image</small></div>` : ""}
         ${message.role === "assistant" && message.usage ? `<div class="usage-line">${formatUsage(message.usage)}</div>` : ""}
         ${message.role === "assistant" && message.mode === "image" && !message.imageUrl ? `<button class="generate-image-button" data-generate-image="${index}">Generate free image</button>` : ""}
-        ${message.role === "assistant" ? `<button class="speak-answer" data-speak-index="${index}">🔊 Read aloud</button>` : ""}
-        ${message.role === "assistant" ? `<button class="copy-answer" data-copy-index="${index}">▢ Copy answer</button>` : ""}
+        ${message.role === "assistant" && message.content ? `<button class="speak-answer" data-speak-index="${index}">🔊 Read aloud</button>` : ""}
+        ${message.role === "assistant" && message.content ? `<button class="copy-answer" data-copy-index="${index}">▢ Copy answer</button>` : ""}
       </div>
     </article>`).join("");
   elements.conversation.querySelectorAll("[data-copy-index]").forEach((button) => {
     button.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(state.messages[Number(button.dataset.copyIndex)].content);
-      toast("Answer copied");
+      const message = state.messages[Number(button.dataset.copyIndex)];
+      try {
+        await navigator.clipboard.writeText(message.content);
+        toast(message.role === "user" ? "Message copied" : "Answer copied");
+      } catch {
+        toast("Could not copy. Select the text and copy it instead.", true);
+      }
     });
   });
+  elements.conversation.querySelectorAll("[data-edit-index]").forEach((button) => {
+    button.addEventListener("click", () => startEdit(Number(button.dataset.editIndex)));
+  });
+  elements.conversation.querySelectorAll("[data-edit-cancel]").forEach((button) => {
+    button.addEventListener("click", cancelEdit);
+  });
+  elements.conversation.querySelectorAll("[data-edit-send]").forEach((button) => {
+    button.addEventListener("click", () => submitEdit(Number(button.dataset.editSend)));
+  });
+  const editor = elements.conversation.querySelector("[data-edit-input]");
+  if (editor) {
+    const fit = () => { editor.style.height = "auto"; editor.style.height = `${Math.min(editor.scrollHeight, 320)}px`; };
+    fit();
+    editor.addEventListener("input", fit);
+    editor.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { event.preventDefault(); cancelEdit(); }
+      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submitEdit(Number(editor.dataset.editInput)); }
+    });
+  }
   elements.conversation.querySelectorAll("[data-generate-image]").forEach((button) => {
     button.addEventListener("click", () => generateImage(Number(button.dataset.generateImage)));
   });
   elements.conversation.querySelectorAll("[data-speak-index]").forEach((button) => {
     button.addEventListener("click", () => speakAnswer(Number(button.dataset.speakIndex)));
   });
-  elements.conversation.scrollTop = elements.conversation.scrollHeight;
+  if (editor) {
+    editor.focus();
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+    editor.closest(".message-row").scrollIntoView({ block: "nearest" });
+  } else {
+    elements.conversation.scrollTop = elements.conversation.scrollHeight;
+  }
   updateContextMeter();
+}
+
+function startEdit(index) {
+  if (state.busy || !canEdit(state.messages[index] || {})) return;
+  state.editing = index;
+  renderMessages();
+}
+
+function cancelEdit() {
+  const index = state.editing;
+  state.editing = null;
+  renderMessages();
+  elements.conversation.querySelector(`[data-edit-index="${index}"]`)?.focus();
+}
+
+// Resend an edited message: it replaces the original and drops every message after it.
+function submitEdit(index) {
+  if (state.busy) return;
+  const original = state.messages[index];
+  const editor = elements.conversation.querySelector(`[data-edit-input="${index}"]`);
+  const text = editor ? editor.value.trim() : "";
+  if (!original || !text) return toast("Write a message first.", true);
+  state.editing = null;
+  state.messages = state.messages.slice(0, index);
+  saveMessages();
+  sendMessage({ text, mode: EDITABLE_MODES.has(original.mode) ? original.mode : state.mode, referenceImage: original.referenceImage || "" });
 }
 
 function contextUsage(usage) {
@@ -414,7 +488,9 @@ function setMode(mode) {
   elements.toggleOptions.classList.toggle("hidden", generatingMedia);
   if (generatingMedia) document.getElementById("reply-options").hidden = true;
   elements.toggleOptions.setAttribute("aria-expanded", String(!document.getElementById("reply-options").hidden));
-  elements.sendButton.setAttribute("aria-label", generatingImage ? "Generate image" : generatingVoice ? "Generate voice" : "Send message");
+  const sendLabel = generatingImage ? "Generate image" : generatingVoice ? "Generate voice" : "Send message";
+  if (elements.sendButton.classList.contains("is-stop")) elements.sendButton.dataset.label = sendLabel;
+  else elements.sendButton.setAttribute("aria-label", sendLabel);
   elements.messageInput.placeholder = state.mode === "prompt" ? "Write a rough idea. I’ll turn it into a complete prompt…"
     : state.mode === "image" ? "Describe the image roughly. I’ll shape the image prompt…"
     : generatingImage ? "Paste an image prompt…"
@@ -644,8 +720,9 @@ async function generateVoice(text) {
 }
 
 // Reads newline-delimited JSON from /api/chat and shows the reply while it is written.
-async function streamChat(payload) {
-  const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, stream: true }) });
+// `progress.text` holds the reply so far, so a stopped reply can keep what was written.
+async function streamChat(payload, { signal, progress = {} } = {}) {
+  const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, stream: true }), signal });
   if (!(response.headers.get("Content-Type") || "").includes("ndjson")) {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
@@ -681,15 +758,31 @@ async function streamChat(payload) {
         bubble = elements.conversation.lastElementChild.querySelector(".message-content");
       }
       text += event.delta;
+      progress.text = text;
       if (!queued) { queued = true; requestAnimationFrame(paint); }
     }
     if (done) throw new Error("The reply stopped before it finished. Try again.");
   }
 }
 
-function setBusy(busy, label = "") {
+// While a text reply streams, the send button becomes Stop (Esc works too).
+function setBusy(busy, label = "", stoppable = false) {
   state.busy = busy;
-  elements.sendButton.disabled = busy;
+  const stop = busy && stoppable;
+  const button = elements.sendButton;
+  if (stop && !button.classList.contains("is-stop")) {
+    button.dataset.label = button.getAttribute("aria-label") || "Send message";
+    button.innerHTML = '<span class="stop-icon" aria-hidden="true"></span>';
+    button.setAttribute("aria-label", "Stop generating");
+    button.title = "Stop generating (Esc)";
+  } else if (!stop && button.classList.contains("is-stop")) {
+    button.textContent = "↑";
+    button.setAttribute("aria-label", button.dataset.label || "Send message");
+    button.removeAttribute("title");
+  }
+  button.classList.toggle("is-stop", stop);
+  button.disabled = busy && !stop;
+  elements.conversation.querySelectorAll("[data-edit-index]").forEach((edit) => { edit.disabled = busy; });
   elements.busyLabel.textContent = label;
   elements.busyState.classList.toggle("hidden", !busy);
   if (busy) {
@@ -819,9 +912,19 @@ function syncGenerationControls() {
   elements.thinkingLevel.value = preferences.thinking;
 }
 
-async function sendMessage() {
-  const text = elements.messageInput.value.trim();
-  if (text === "/usage" && !state.busy) {
+function stopReply() {
+  state.controller?.abort();
+}
+
+// Called from the composer, or by submitEdit with { text, mode, referenceImage }.
+async function sendMessage(options = {}) {
+  const fromComposer = options.text == null;
+  const text = fromComposer ? elements.messageInput.value.trim() : options.text;
+  if (fromComposer && state.editing != null) {
+    state.editing = null;
+    renderMessages();
+  }
+  if (fromComposer && text === "/usage" && !state.busy) {
     const last = state.messages.findLast(message => message.usage);
     const content = last ? `${last.model || "Last model"} · ${formatUsage(last.usage)}` : "No model usage has been reported in this chat yet.";
     state.messages.push({role: "user", content: text}, {role: "assistant", content});
@@ -831,30 +934,35 @@ async function sendMessage() {
     elements.chatView.classList.add("has-messages");
     return;
   }
-  const requestMode = state.mode;
-  const referenceImage = state.referenceImage;
+  const requestMode = fromComposer ? state.mode : options.mode;
+  const referenceImage = fromComposer ? state.referenceImage : options.referenceImage;
   if ((!text && !referenceImage) || state.busy) return;
-  if (state.mode === "chat" && state.output === "image") {
+  if (fromComposer && state.mode === "chat" && state.output === "image") {
     if (!text) return toast("Paste an image prompt first.", true);
     return generateImageFromPrompt(text);
   }
-  if (state.mode === "chat" && state.output === "voice") {
+  if (fromComposer && state.mode === "chat" && state.output === "voice") {
     if (!text) return toast("Type the text you want spoken.", true);
     return generateVoice(text);
   }
   if (referenceImage && elements.modelSelect.selectedOptions[0]?.dataset.vision === "false") return toast("The selected text model does not accept image input. Choose a vision-capable model or remove the image.", true);
   const userText = text || "Use this image as a reference and help me create a prompt for it.";
-  state.messages.push({ role: "user", content: userText, mode: state.mode, ...(referenceImage ? { referenceImage } : {}) });
-  elements.messageInput.value = "";
-  elements.messageInput.style.height = "auto";
+  state.messages.push({ role: "user", content: userText, mode: requestMode, ...(referenceImage ? { referenceImage } : {}) });
+  if (fromComposer) {
+    elements.messageInput.value = "";
+    elements.messageInput.style.height = "auto";
+  }
   saveMessages();
   renderMessages();
-  setBusy(true, elements.searchToggle.checked ? "Searching and shaping a clear answer…" : "Shaping a clear answer…");
+  const controller = new AbortController();
+  const progress = { text: "" };
+  state.controller = controller;
+  setBusy(true, elements.searchToggle.checked ? "Searching and shaping a clear answer…" : "Shaping a clear answer…", true);
   try {
     const result = await streamChat({
         message: userText,
         reference_image: referenceImage,
-        mode: state.mode,
+        mode: requestMode,
         search_web: elements.searchToggle.checked,
         model: preferences.model,
         temperature: preferences.temperature,
@@ -864,17 +972,23 @@ async function sendMessage() {
         system_instructions: preferences.systemInstructions,
         reply_language: elements.replyLanguage.value === "custom" ? elements.replyLanguageCustom.value.trim() : elements.replyLanguage.value,
         use_context: elements.useNotesToggle.checked,
-        messages: state.messages.slice(0, -1).map(({ role, content }) => ({ role, content })),
-    });
+        messages: state.messages.slice(0, -1).filter(({ content }) => content).map(({ role, content }) => ({ role, content })),
+    }, { signal: controller.signal, progress });
     state.messages.push({ role: "assistant", content: result.answer, sources: result.sources, model: result.model, mode: requestMode, usage: result.usage, ...(referenceImage ? { referenceImage } : {}) });
-    clearReferenceImage();
+    if (fromComposer) clearReferenceImage();
     saveMessages();
     renderMessages();
   } catch (error) {
-    state.messages.push({ role: "assistant", content: `I couldn’t finish that request. ${error.message}` });
+    if (error.name === "AbortError") {
+      // Keep whatever was written before Stop; nothing is sent to the model after this.
+      state.messages.push({ role: "assistant", content: progress.text, mode: requestMode, stopped: true });
+    } else {
+      state.messages.push({ role: "assistant", content: `I couldn’t finish that request. ${error.message}` });
+    }
     saveMessages();
     renderMessages();
   } finally {
+    if (state.controller === controller) state.controller = null;
     setBusy(false);
   }
 }
@@ -1144,11 +1258,18 @@ elements.toggleOptions.addEventListener("click", () => {
   replyOptions.hidden = !replyOptions.hidden;
   elements.toggleOptions.setAttribute("aria-expanded", String(!replyOptions.hidden));
 });
-elements.sendButton.addEventListener("click", sendMessage);
+elements.sendButton.addEventListener("click", () => (state.controller ? stopReply() : sendMessage()));
 elements.messageInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
-    sendMessage();
+    if (!state.controller) sendMessage();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  const dialogOpen = document.querySelector("dialog[open]") || !elements.settingsModal.classList.contains("hidden");
+  if (event.key === "Escape" && state.controller && !dialogOpen) {
+    event.preventDefault();
+    stopReply();
   }
 });
 elements.messageInput.addEventListener("input", fitComposer);

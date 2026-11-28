@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
 import io
 import ipaddress
@@ -63,6 +64,10 @@ _provider_keys = {"openrouter": _env_openrouter_key} if _env_openrouter_key else
 _provider_config = {"provider": "openrouter", "base_url": "https://openrouter.ai/api/v1"}
 _model_cache: dict[str, dict] = {}
 _model_cache_updated = 0.0
+# Gemini and Groq model lists, keyed by provider and a hash of the key (never the key itself),
+# so a chat request does not wait for a model-list round trip every time.
+_provider_model_cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
+PROVIDER_MODEL_TTL = 300
 
 
 def connect_db() -> sqlite3.Connection:
@@ -376,14 +381,21 @@ def list_models(force_refresh: bool = False, connection: tuple[dict, str] | None
         return []
     if provider == "openrouter":
         return list_free_models(force_refresh)
+    cache_key = (provider, hashlib.sha256(api_key.encode("utf-8")).hexdigest())
+    cached = _provider_model_cache.get(cache_key)
+    if cached and not force_refresh and time.monotonic() - cached[0] < PROVIDER_MODEL_TTL:
+        return list(cached[1])
     if provider == "google":
-        return list_google_models(api_key)
-    return [
-        {**model, "context_window": model["context_window"] or 131072,
-         "max_output_tokens": GROQ_FREE_TEXT_MODELS[model["id"]], "tokens_per_day": 200000}
-        for model in list_groq_models(api_key)
-        if model["id"] in GROQ_FREE_TEXT_MODELS
-    ]
+        models = list_google_models(api_key)
+    else:
+        models = [
+            {**model, "context_window": model["context_window"] or 131072,
+             "max_output_tokens": GROQ_FREE_TEXT_MODELS[model["id"]], "tokens_per_day": 200000}
+            for model in list_groq_models(api_key)
+            if model["id"] in GROQ_FREE_TEXT_MODELS
+        ]
+    _provider_model_cache[cache_key] = (time.monotonic(), models)
+    return list(models)
 
 
 def openrouter_json(path: str, api_key: str) -> dict:
@@ -556,11 +568,25 @@ def call_google(messages: list[dict], model: str, effort: str, api_key: str, on_
     generation_config = {"max_output_tokens": 4096}
     if effort in {"low", "medium", "high"}:
         generation_config["thinking_level"] = effort
+    elif effort == "off":
+        # Gemini 3 defaults to high (some newer models to medium) when this is unset, which delays
+        # the first words. "minimal" is Google's lowest-latency level for chat.
+        generation_config["thinking_level"] = "minimal"
     payload = {"model": model, "input": inputs, "system_instruction": system, "generation_config": generation_config, "store": False}
-    if on_delta:
-        response = stream_google(payload, api_key, on_delta)
-    else:
-        response = request_provider_json("https://generativelanguage.googleapis.com/v1beta/interactions", "google", api_key, payload, timeout=120)
+
+    def send(body: dict) -> dict:
+        if on_delta:
+            return stream_google(body, api_key, on_delta)
+        return request_provider_json("https://generativelanguage.googleapis.com/v1beta/interactions", "google", api_key, body, timeout=120)
+
+    try:
+        response = send(payload)
+    except RuntimeError as error:
+        # A model that rejects "minimal" fails before any text is sent, so retry once without it.
+        if effort != "off" or "thinking" not in str(error).lower():
+            raise
+        generation_config.pop("thinking_level", None)
+        response = send(payload)
     answer = response.get("output_text")
     if not isinstance(answer, str) or not answer:
         answer = "\n".join(
@@ -748,6 +774,8 @@ def build_messages(body: dict, sources: list[dict[str, str]], memories: list[dic
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "PromptPilot/0.1"
+    # Send each streamed reply chunk at once instead of letting TCP batch small writes.
+    disable_nagle_algorithm = True
 
     def log_message(self, format: str, *args) -> None:
         print(f"[{self.log_date_time_string()}] {format % args}")

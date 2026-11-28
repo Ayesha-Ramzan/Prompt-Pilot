@@ -10,7 +10,7 @@
     [".search-toggle", "Web search", "Turn on for fresh answers with source links."],
     ["#toggle-options", "Reply options", "Choose the reply language or use your notes."],
     ["#composer-model", "Model", "Change the text model right here."],
-    ["#send-button", "Go", "Send it. Enter works too."],
+    ["#send-button", "Go", "Send it. Enter works too. While a reply is written, this becomes Stop (or press Esc)."],
     ["#new-chat", "New chat", "Start fresh for a new topic. It saves tokens."],
     ["#chat-search", "Search", "Find an earlier chat by its name."],
     ["#history-list", "History", "Your earlier chats stay in this browser."],

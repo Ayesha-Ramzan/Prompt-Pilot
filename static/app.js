@@ -762,7 +762,7 @@ async function loadImageModels() {
       ? `${openRouterCount} free OpenRouter image model${openRouterCount > 1 ? "s" : ""} (checked $0). The first one is used unless you pick another here.`
       : `${result.connected === false ? "OpenRouter is not connected" : "OpenRouter lists no $0 image model right now"}, so Pollinations is used: free, no key, small watermark. Your image prompt is sent to Pollinations.`;
     const note = elements.imageOptions.querySelector("small");
-    if (note) note.textContent = usesPollinations ? "Free · Pollinations · prompt is sent to pollinations.ai" : "Free · checked $0 OpenRouter model";
+    if (note) note.textContent = usesPollinations ? "Free · Pollinations · your prompt (and matching notes, if “Use my notes” is on) is sent to pollinations.ai" : "Free · checked $0 OpenRouter model";
   } catch (error) {
     elements.imageModel.innerHTML = `<option value="">${esc(error.message)}</option>`;
     elements.imageModelSettings.innerHTML = `<option value="">${esc(error.message)}</option>`;
@@ -1483,7 +1483,10 @@ elements.replyLanguageCustom.addEventListener("input", () => {
   preferences.customLanguage = elements.replyLanguageCustom.value;
   localStorage.setItem("promptpilot.customLanguage", preferences.customLanguage);
 });
+// On unless this browser's user turned it off.
+elements.useNotesToggle.checked = localStorage.getItem("promptpilot.useNotes") !== "off";
 elements.useNotesToggle.addEventListener("change", () => {
+  localStorage.setItem("promptpilot.useNotes", elements.useNotesToggle.checked ? "on" : "off");
   toast(elements.useNotesToggle.checked ? "Matching notes may be sent to the selected model" : "Saved notes will stay local for model requests");
 });
 document.getElementById("reset-generation").addEventListener("click", () => {

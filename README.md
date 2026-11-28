@@ -73,7 +73,8 @@ These are instructions sent with each request, not model training, so a small mo
 - API keys stay in server memory and are cleared when the server stops. They are never written to disk, browser storage, or logs.
 - The server listens on `127.0.0.1` only and rejects requests from other websites.
 - Chat history and Prompt Studio versions are stored in your browser.
-- Private notes are stored in a local SQLite database under `data/`, which Git ignores. They are sent to a model only when you turn on **Use my notes** for that request (up to 1,500 characters of relevant text). Their titles and contents are not shown in the app. There is currently no in-app screen for adding notes.
+- Shared knowledge in `knowledge/` ships with the app. For each Assistant request, PromptPilot picks up to two sections whose keywords match (at most 1,800 characters, about 450 tokens) and sends them with your message. Nothing extra is sent when nothing matches. This is retrieval, not model training. To add a topic, add a `## ` section with a `Keywords:` line to a Markdown file there; keep personal data out because it is public.
+- Private notes are stored in a local SQLite database under `data/`, which Git ignores. **Use my notes** is on by default: up to 1,500 characters of matching note text are sent with your request to the selected model (or to the image service for images). Turn it off under **Reply options** to keep notes local; the browser remembers your choice. Their titles and contents are not shown in the app. There is currently no in-app screen for adding notes.
 - Your prompts, recent chat messages, and any attached image **are sent to the provider you choose**. That provider's data policy applies. Do not send passwords or other secrets.
 - Web search sends your query to DuckDuckGo and reads the result pages. Browser voice and dictation may use services from your browser or operating system.
 
@@ -89,6 +90,7 @@ These are instructions sent with each request, not model training, so a small mo
 ```text
 app.py               HTTP server, provider requests, streaming, web search, notes
 prompt_playbook.md   Prompt-engineering rules sent with Assistant requests
+knowledge/           Shared reference notes; only matching sections are sent
 static/
   index.html         Home page and assistant
   app.js             Assistant logic

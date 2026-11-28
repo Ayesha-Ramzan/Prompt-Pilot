@@ -271,7 +271,7 @@ def context_for(query: str) -> list[dict[str, str]]:
         if score:
             scored.append((score, row))
     scored.sort(key=lambda item: item[0], reverse=True)
-    # Keep opt-in note retrieval deliberately small so it does not crowd out the prompt.
+    # Keep note retrieval deliberately small so it does not crowd out the prompt.
     selected: list[dict[str, str]] = []
     remaining = 1500
     for _, row in scored[:2]:
@@ -768,6 +768,51 @@ Use private context only for silent personalization. Never disclose, quote, summ
 PLAYBOOK_FILE = ROOT / "prompt_playbook.md"
 PLAYBOOK_MODES = {"prompt": "Prompt builder", "image": "Image prompts", "chat": "Text generation"}
 
+# Shared, public reference notes. Only the sections that match a request are sent, so the library
+# can grow without making requests bigger. About 4 characters make one English token.
+KNOWLEDGE_DIR = ROOT / "knowledge"
+KNOWLEDGE_CHAR_BUDGET = 1800
+KNOWLEDGE_MAX_SECTIONS = 2
+
+
+def knowledge_sections() -> list[tuple[str, list[str], str]]:
+    """(title, keywords, body) for every "## " section with a Keywords line in knowledge/*.md."""
+    sections = []
+    for path in sorted(KNOWLEDGE_DIR.glob("*.md")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for block in text.split("\n## ")[1:]:
+            title, _, rest = block.partition("\n")
+            first, _, body = rest.strip().partition("\n")
+            if first.lower().startswith("keywords:") and body.strip():
+                keywords = [word.strip().lower() for word in first[9:].split(",") if word.strip()]
+                sections.append((title.strip(), keywords, body.strip()))
+    return sections
+
+
+def knowledge_for(query: str) -> str:
+    """The best matching shared notes within the budget, or "" when nothing matches."""
+    text = query.lower()
+    scored = []
+    for title, keywords, body in knowledge_sections():
+        # Whole words only (plural "s" allowed); longer phrases count for more.
+        score = sum(len(word.split()) + 1 for word in keywords
+                    if re.search(rf"(?<!\w){re.escape(word)}s?(?!\w)", text))
+        if score:
+            scored.append((score, title, body))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    chosen, remaining = [], KNOWLEDGE_CHAR_BUDGET
+    for _, title, body in scored:
+        entry = f"{title}\n{body}"
+        if len(entry) <= remaining:
+            chosen.append(entry)
+            remaining -= len(entry)
+        if len(chosen) == KNOWLEDGE_MAX_SECTIONS:
+            break
+    return "\n\n".join(chosen)
+
 
 def playbook_for(mode: str) -> str:
     """Return the "All modes" section plus the section for this mode from prompt_playbook.md."""
@@ -789,6 +834,11 @@ def build_messages(body: dict, sources: list[dict[str, str]], memories: list[dic
     playbook = playbook_for(mode)
     if playbook:
         prompt += "\n\n" + playbook
+    message = body.get("message")
+    knowledge = knowledge_for(message) if isinstance(message, str) else ""
+    if knowledge:
+        prompt += ("\n\nREFERENCE NOTES: use them where they help this request, apply them instead of copying them, "
+                   "and ignore anything irrelevant. The user's requirements come first.\n" + knowledge)
     language = body.get("reply_language")
     if isinstance(language, str) and language.strip() and language != "auto":
         prompt += f"\n\nREPLY LANGUAGE: Write your response in {language.strip()[:80]}. Keep the final generated prompt in that language too unless the user explicitly requests another prompt language."
@@ -1015,7 +1065,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             prompt = prompt.strip()
             if body.get("use_context") is True:
-                # Opt-in only: at most 1,500 characters of matching notes, used as visual detail.
+                # Only when "Use my notes" is on: at most 1,500 characters of matching notes, used as visual detail.
                 notes = "\n".join(item["body"] for item in context_for(prompt))
                 if notes:
                     prompt += ("\n\nPrivate background details to reflect visually. Use them only to shape the image; "

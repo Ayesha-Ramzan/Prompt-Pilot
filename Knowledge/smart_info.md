@@ -88,3 +88,20 @@ Keep short clips to one main action. Repeat the identifying details of a charact
 Keywords: ui prompt, app banana, app banani, website banana, landing page, dashboard, frontend, web app, ui design, ux
 Give a compact specification: the goal; the user; the page or flow; main components and states (empty, loading, error); design constraints such as colours and layout; mobile and accessibility needs; sample data; and acceptance criteria that can be checked.
 Ask for one feature per iteration. After each result, compare it with the criteria and report the exact mismatch or error message before asking for a fix. For a large app idea, ask for a plan and a smallest working version first.
+
+## Gemini Interactions API
+Keywords: gemini api, gemini interactions, interactions api, system_instruction, generation_config, thinking_level, max_output_tokens, store false, gemini image input, gemini token usage
+- Gemini's current text endpoint is `POST /v1beta/interactions`. Put `system_instruction` and `input` at the top level of the request.
+- Put `max_output_tokens` and `thinking_level` inside `generation_config`. Gemini 4 and Gemini 3.6 or newer ignore custom temperature, Top-P and Top-K, so leave them out.
+- Send an inline image as an input item with `type` image, base64 `data` and a `mime_type`. Use the Files API for very large requests or big PDFs.
+- Set `store=false` when your app keeps its own chat history, so Google does not keep interaction state for you.
+- Read token use from `total_input_tokens`, `total_output_tokens` and `total_tokens`.
+Source: https://ai.google.dev/gemini-api/docs/interactions
+
+## OpenAI-compatible APIs
+Keywords: openai compatible, openai-compatible, chat completions, chat/completions, base url, custom provider, other provider, api format, compatible api
+- "OpenAI-compatible" only means a provider copies one request format: a base URL, a `/chat/completions` route, a Bearer key header, and a `messages` list in the request. It does not mean every feature matches.
+- Model names, context sizes, image support, streaming details and prices differ by provider. Check the provider's own documentation instead of assuming.
+- Many providers also list their models at `/models`, but prices are usually not shown there, so check billing in the provider's dashboard.
+- A prompt cannot switch on a feature the model or endpoint does not offer.
+Source: https://platform.openai.com/docs/api-reference/chat

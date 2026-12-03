@@ -28,7 +28,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 ROOT = Path(__file__).resolve().parent
-STATIC = ROOT / "static"
+STATIC = ROOT / "Screen_UI"
 DATA_DIR = Path(os.environ.get("PROMPTPILOT_DATA_DIR", ROOT / "data")).expanduser()
 DATABASE = DATA_DIR / "promptpilot.sqlite3"
 HOST = os.environ.get("PROMPTPILOT_HOST", "127.0.0.1")
@@ -858,18 +858,18 @@ For current research, cite the supplied sources with their [S1] markers beside t
 
 Use private context only for silent personalization. Never disclose, quote, summarize, or identify it, and do not claim the model was trained on it."""
 
-PLAYBOOK_FILE = ROOT / "prompt_playbook.md"
+PLAYBOOK_FILE = ROOT / "Assistant_Rules.md"
 PLAYBOOK_MODES = {"prompt": "Prompt builder", "image": "Image prompts", "chat": "Text generation"}
 
 # Shared, public reference notes. Only the sections that match a request are sent, so the library
 # can grow without making requests bigger. About 4 characters make one English token.
-KNOWLEDGE_DIR = ROOT / "knowledge"
+KNOWLEDGE_DIR = ROOT / "Knowledge"
 KNOWLEDGE_CHAR_BUDGET = 1800
 KNOWLEDGE_MAX_SECTIONS = 2
 
 
 def knowledge_sections() -> list[tuple[str, list[str], str]]:
-    """(title, keywords, body) for every "## " section with a Keywords line in knowledge/*.md."""
+    """(title, keywords, body) for every "## " section with a Keywords line in Knowledge/*.md."""
     sections = []
     for path in sorted(KNOWLEDGE_DIR.glob("*.md")):
         try:
@@ -908,7 +908,7 @@ def knowledge_for(query: str) -> str:
 
 
 def playbook_for(mode: str) -> str:
-    """Return the "All modes" section plus the section for this mode from prompt_playbook.md."""
+    """Return the "All modes" section plus the section for this mode from Assistant_Rules.md."""
     try:
         text = PLAYBOOK_FILE.read_text(encoding="utf-8")
     except OSError:

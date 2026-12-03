@@ -68,7 +68,7 @@ Assistant, Prompt Studio, Guide, chat search, history, and settings live in one 
 
 ## Prompt-engineering playbook
 
-[`prompt_playbook.md`](prompt_playbook.md) holds the rules the assistant follows. They are added to every Assistant request, so every model gets the same guidance:
+[`Assistant_Rules.md`](Assistant_Rules.md) holds the rules the assistant follows. They are added to every Assistant request, so every model gets the same guidance:
 
 - **All modes:** your requirements come first, never invent facts, use placeholders for missing details.
 - **Prompt builder:** the six-part framework and a clear structure for complex tasks.
@@ -83,7 +83,7 @@ These are instructions sent with each request, not model training, so a small mo
 - API keys are entered only in the terminal. The browser never sees or sends one, and the server refuses keys sent from the page. They stay in server memory and are cleared when the server stops. They are never written to disk, browser storage, or logs.
 - The server listens on `127.0.0.1` only and rejects requests from other websites.
 - Chat history and Prompt Studio versions are stored in your browser.
-- Shared knowledge in `knowledge/` ships with the app. For each Assistant request, PromptPilot picks up to two sections whose keywords match (at most 1,800 characters, about 450 tokens) and sends them with your message. Nothing extra is sent when nothing matches. This is retrieval, not model training. To add a topic, add a `## ` section with a `Keywords:` line to a Markdown file there; keep personal data out because it is public.
+- Shared knowledge in `Knowledge/` ships with the app. For each Assistant request, PromptPilot picks up to two sections whose keywords match (at most 1,800 characters, about 450 tokens) and sends them with your message. Nothing extra is sent when nothing matches. This is retrieval, not model training. To add a topic, add a `## ` section with a `Keywords:` line to a Markdown file there; keep personal data out because it is public.
 - Private notes are stored in a local SQLite database under `data/`, which Git ignores. **Use my notes** is on by default: up to 1,500 characters of matching note text are sent with your request to the selected model (or to the image service for images). Turn it off under **Reply options** to keep notes local; the browser remembers your choice. Their titles and contents are not shown in the app. There is currently no in-app screen for adding notes.
 - Your prompts, recent chat messages, and any attached image **are sent to the provider you choose**. That provider's data policy applies. Do not send passwords or other secrets.
 - Web search sends your query to DuckDuckGo and reads the result pages. Browser voice and dictation may use services from your browser or operating system.
@@ -101,26 +101,27 @@ The tests use a temporary database and fake providers. They never read `data/`, 
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r tests/requirements-dev.txt
+.venv/bin/pip install -r App_Testing/requirements-dev.txt
 export PYTHONDONTWRITEBYTECODE=1                 # optional: stops Python from creating __pycache__ folders
-.venv/bin/python -m pytest tests                # everything
-.venv/bin/python -m pytest tests/test_api.py  # backend only, no browser
+.venv/bin/python -m pytest App_Testing                # everything
+.venv/bin/python -m pytest App_Testing/test_api.py  # backend only, no browser
 ```
 
-Browser tests use the installed Google Chrome. Without it, run `.venv/bin/playwright install chromium` and remove `channel="chrome"` in `tests/test_e2e.py`.
+Browser tests use the installed Google Chrome. Without it, run `.venv/bin/playwright install chromium` and remove `channel="chrome"` in `App_Testing/test_e2e.py`.
 
 ## Project structure
 
 ```text
 app.py               HTTP server, provider requests, streaming, web search, notes
-prompt_playbook.md   Prompt-engineering rules sent with Assistant requests
-knowledge/           Shared reference notes; only matching sections are sent
-static/
+Assistant_Rules.md   Prompt-engineering rules sent with Assistant requests
+Knowledge/          Shared reference notes (smart_info.md); only matching sections are sent
+Screen_UI/
   index.html         Home page and assistant
   app.js             Assistant logic
   guide.js           Guided tour
   styles.css         Assistant and home styles
   studio.html/js/css Prompt Studio, shown inside the assistant
+App_Testing/         API and browser tests, test config, dev requirements
 docs/promptpilot-demo.mp4  Demo video linked from this README
 AGENTS.md            Contributor rules
 ```

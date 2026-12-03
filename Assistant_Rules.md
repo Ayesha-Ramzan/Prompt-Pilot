@@ -98,7 +98,6 @@ Reference links behind these rules. This section is for people and is not sent t
 
 - OpenAI prompt engineering: https://developers.openai.com/api/docs/guides/prompt-engineering
 - OpenAI image prompting: https://developers.openai.com/api/docs/guides/image-prompting
-- Anthropic prompt templates and variables: https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/prompt-templates-and-variables
 - Google Gemini prompting strategies: https://ai.google.dev/gemini-api/docs/prompting-strategies
 - Google Gemini Interactions API: https://ai.google.dev/gemini-api/docs/interactions
 - OpenRouter image models: https://openrouter.ai/collections/image-models

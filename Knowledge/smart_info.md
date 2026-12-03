@@ -5,7 +5,7 @@ chunk: a `Keywords:` line (English and Roman Urdu words that should find it) and
 Keep each body under 900 characters. Never add personal data. This text is public.
 
 Written in our own words from:
-- OpenAI, Anthropic and Google Gemini prompt design guides
+- OpenAI and Google Gemini prompt design guides
 
 ## Zero-shot, one-shot and few-shot prompting
 Keywords: zero-shot, zero shot, one-shot, one shot, few-shot, few shot, example prompting, examples in prompt, misaal, misal

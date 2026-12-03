@@ -4,7 +4,7 @@ PromptPilot adds this file to the system prompt of every Assistant request, so e
 the same rules. "All modes" is always sent. Then one more section is sent for the selected mode:
 "Prompt builder", "Image prompts", or "Text generation". Edits apply on the next request.
 Keep the rules short and direct so small models follow them.
-Sources: OpenAI, Anthropic and Google Gemini prompt-design guides.
+Sources: OpenAI and Google Gemini prompt-design guides.
 
 ## All modes
 

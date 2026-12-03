@@ -473,7 +473,7 @@ h1 em {
   }
 }
 :root {
-  --bg: #f8faf7;
+  --bg: #ffffff;
   --line: #e4e9e2;
   --muted: #697468;
   --mint: #2e7541;
@@ -517,7 +517,7 @@ h1 em {
   color: #378049;
 }
 .peach {
-  background: #faf0e9;
+  background: #ffffff;
   color: #b7714a;
 }
 .blue {
@@ -555,7 +555,7 @@ h1 em {
   color: #465346;
 }
 .key-input-wrap {
-  background: #fbfcfa;
+  background: #ffffff;
   border-color: #dfe5dd;
 }
 .key-input-wrap:focus-within {
@@ -621,7 +621,7 @@ h1 em {
   min-height: 37px;
   border: 1px solid #dfe5dd;
   border-radius: 7px;
-  background: #fbfcfa;
+  background: #ffffff;
   padding: 9px;
   color: #29352a;
   font: inherit;
@@ -633,7 +633,7 @@ h1 em {
   min-height: 37px;
   border: 1px solid #dfe5dd;
   border-radius: 7px;
-  background: #fbfcfa;
+  background: #ffffff;
   padding: 9px;
   color: #29352a;
   font: inherit;
@@ -1168,7 +1168,7 @@ body {
   color: var(--subtle);
 }
 .settings-modal :is(.setting-field select,.setting-field textarea,.key-input-wrap,.modal-close) {
-  background: #fbfcfa;
+  background: #ffffff;
   border-color: var(--stroke);
   color: var(--ink);
 }
@@ -1726,7 +1726,7 @@ body {
   --accent-ring: #0d5c6833;
   --brass: #b0843a;
   --brass-ink: #855e1e;
-  --brass-pale: #f7f0e2;
+  --brass-pale: #ffffff;
   --lime: var(--accent);
   --ivory: var(--surface);
   --shadow-sm: 0 1px 2px #0f1c2a0d, 0 1px 1px #0f1c2a08;
@@ -1809,7 +1809,7 @@ body,
   border-top-color: var(--stroke);
 }
 .avatar {
-  border: 1px solid #ead9b8;
+  border: 1px solid #e5e9e5;
   font-weight: 700;
 }
 .edit-name-icon {
@@ -2006,37 +2006,37 @@ html[data-theme="sage"] {
   --ink: #1d2520;
   --subtle: #4f594f;
   --muted-2: #667064;
-  --canvas: #f8f5ec;
-  --surface: #f1ede1;
-  --panel: #fffdf7;
-  --topbar: #f8f5ecf2;
-  --stroke: #e2dccb;
-  --stroke-strong: #cbc3ad;
+  --canvas: #ffffff;
+  --surface: #f5f7f5;
+  --panel: #ffffff;
+  --topbar: #fffffff2;
+  --stroke: #e8ece8;
+  --stroke-strong: #d3dad3;
   --accent: #566f1c;
   --accent-deep: #42551a;
-  --accent-pale: #eef1e0;
+  --accent-pale: #f2f6ec;
   --accent-ring: #6b8e2340;
-  --accent-line: #d3dbb4;
+  --accent-line: #d7e3c9;
   --brass: #b5482f;
   --brass-ink: #8c3520;
-  --brass-pale: #f7e8e1;
-  --brass-line: #eac6b8;
-  --tint3-bg: #edefd8;
+  --brass-pale: #ffffff;
+  --brass-line: #f0c9c3;
+  --tint3-bg: #f2f6ec;
   --tint3-ink: #535b17;
   --tint4-bg: #e7edf3;
   --tint4-ink: #35506d;
-  --r-sm: 3px;
-  --r-md: 4px;
-  --r-lg: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
   --bw: 1px;
   --font-ui: Inter, "Segoe UI Variable", "Segoe UI", "Adwaita Sans", system-ui, sans-serif;
   --font-display: Inter, "Segoe UI Variable", "Segoe UI", "Adwaita Sans", system-ui, sans-serif;
   --display-weight: 650;
   --display-style: normal;
   --display-spacing: -.02em;
-  --shadow-sm: none;
-  --shadow-md: 0 1px 0 #cbc3ad;
-  --shadow-lg: 0 20px 50px -24px #1d252040;
+  --shadow-sm: 0 1px 2px #1d25200a, 0 4px 14px -8px #1d25201f;
+  --shadow-md: 0 2px 4px #1d25200a, 0 10px 24px -12px #1d252033;
+  --shadow-lg: 0 28px 70px -30px #1d252059;
   --hover-lift: none;
 }
 html[data-theme] {
@@ -2338,7 +2338,7 @@ html[data-theme] .home-intro em {
   color: var(--accent);
 }
 html[data-theme] .sample {
-  background: linear-gradient(160deg, var(--accent-pale), var(--brass-pale));
+  background: #ffffff;
   border: var(--bw) solid var(--stroke);
   border-radius: var(--r-lg);
 }
@@ -2558,7 +2558,7 @@ html[data-theme="sage"] .chat-more {
   padding: 11px 13px 10px;
   border: 1px solid var(--stroke-strong);
   border-radius: 8px;
-  background: #fffdf7;
+  background: #ffffff;
   color: var(--ink);
   box-shadow: 0 14px 34px -12px #1d252080;
   transition: left .45s ease, top .45s ease;
@@ -2601,7 +2601,7 @@ html[data-theme="sage"] .chat-more {
   padding: 0 11px;
   border: 1px solid var(--stroke-strong);
   border-radius: var(--r-sm);
-  background: #fffdf7;
+  background: #ffffff;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -3546,7 +3546,7 @@ html[data-theme] .send-button.is-stop:hover {
   padding: 12px;
   border: 1px solid #dfe5dd;
   border-radius: 8px;
-  background: #fbfcfa;
+  background: #ffffff;
   font-size: 12px;
   line-height: 1.5;
   color: #29352a;
@@ -3584,3 +3584,54 @@ html[data-theme] .send-button.is-stop:hover {
   font: 11px ui-monospace, monospace;
 }
 .connect-extra { color: #5a6a5b; }
+
+/* Polish: soft corners, quiet shadows, smooth states. */
+html[data-theme] .composer {
+  border-radius: 16px;
+  box-shadow: var(--shadow-md);
+  transition: box-shadow .18s ease, border-color .18s ease;
+}
+html[data-theme] .composer:focus-within {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-ring), var(--shadow-md);
+}
+html[data-theme] :is(.settings-modal, .guide-card) {
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+}
+html[data-theme] :is(.primary-button, .send-button, .new-chat, .mode-chip, .copy-button) {
+  border-radius: 10px;
+  transition: background-color .15s ease, box-shadow .15s ease, transform .1s ease;
+}
+html[data-theme] :is(.primary-button, .send-button):not(:disabled):hover {
+  box-shadow: 0 6px 16px -8px var(--accent);
+}
+html[data-theme] :is(.primary-button, .send-button):not(:disabled):active {
+  transform: translateY(1px);
+}
+html[data-theme] .setting-field :is(select, textarea, input[type=url]),
+html[data-theme] :is(#display-name, .connect-box, .command-row code, .command-row button) {
+  border-radius: 10px;
+}
+html[data-theme] :is(select, input, textarea):focus {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+html[data-theme] .message-row :is(.bubble, .message-body, .user-message) {
+  border-radius: 14px;
+}
+html[data-theme] .history-entry {
+  border-radius: 10px;
+  transition: background-color .15s ease;
+}
+html[data-theme] .sample {
+  box-shadow: var(--shadow-md);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme] * { transition: none !important; }
+}
+
+html[data-theme] .history-label {
+  color: var(--muted-2);
+  letter-spacing: .08em;
+}

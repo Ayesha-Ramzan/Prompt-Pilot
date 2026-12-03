@@ -84,7 +84,6 @@ These are instructions sent with each request, not model training, so a small mo
 - The server listens on `127.0.0.1` only and rejects requests from other websites.
 - Chat history and Prompt Studio versions are stored in your browser.
 - Shared knowledge in `Knowledge/` ships with the app. For each Assistant request, PromptPilot picks up to two sections whose keywords match (at most 1,800 characters, about 450 tokens) and sends them with your message. Nothing extra is sent when nothing matches. This is retrieval, not model training. To add a topic, add a `## ` section with a `Keywords:` line to a Markdown file there; keep personal data out because it is public.
-- Notes are stored in a local SQLite database, `data/promptpilot.sqlite3`. The repository ships it with 5 prompt-engineering starter notes (no personal data), so a fresh clone already has them. Anything you add later stays on your computer: do not commit your own notes. **Use my notes** is on by default: up to 1,500 characters of matching note text are sent with your request to the selected model (or to the image service for images). Turn it off under **Reply options** to keep notes local; the browser remembers your choice. Their titles and contents are not shown in the app. There is currently no in-app screen for adding notes.
 - Your prompts, recent chat messages, and any attached image **are sent to the provider you choose**. That provider's data policy applies. Do not send passwords or other secrets.
 - Web search sends your query to DuckDuckGo and reads the result pages. Browser voice and dictation may use services from your browser or operating system.
 
@@ -97,7 +96,7 @@ These are instructions sent with each request, not model training, so a small mo
 
 ## Tests
 
-The tests use a temporary database and fake providers. They never read `data/`, use your keys, or reach the internet. The app itself still has no dependencies.
+The tests use fake providers. They never use your keys or reach the internet. The app itself still has no dependencies.
 
 ```bash
 python3 -m venv .venv
@@ -112,7 +111,7 @@ Browser tests use the installed Google Chrome. Without it, run `.venv/bin/playwr
 ## Project structure
 
 ```text
-app.py               HTTP server, provider requests, streaming, web search, notes
+app.py               HTTP server, provider requests, streaming, web search
 Assistant_Rules.md   Prompt-engineering rules sent with Assistant requests
 Knowledge/          Shared reference notes (smart_info.md); only matching sections are sent
 Screen_UI/
@@ -131,6 +130,5 @@ AGENTS.md            Contributor rules
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PROMPTPILOT_PORT` | `8765` | Server port |
-| `PROMPTPILOT_DATA_DIR` | `./data` | Where the notes database is kept |
 | `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` | none | Optional keys read at startup. Prefer `--connect`, which keeps the key out of shell history. |
 | `PROMPTPILOT_HOST` | `127.0.0.1` | Bind address. Keep the default: the app has no login, so do not expose it to a network. |

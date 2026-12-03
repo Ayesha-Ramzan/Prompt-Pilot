@@ -244,7 +244,7 @@ def test_main_controls_are_reachable(open_page, width, height):
     assert unreachable(page, ["#message-input", "#send-button", "#sidebar-open" if width <= 680 else "#new-chat",
                               "#toggle-options", ".mode-chip"]) == []
     page.locator("#toggle-options").click()
-    assert unreachable(page, ["#use-notes-toggle + span", "#send-button"]) == []
+    assert unreachable(page, ["#reply-language", "#send-button"]) == []
 
 
 @pytest.mark.parametrize("width, height", [(320, 568), (390, 844)])

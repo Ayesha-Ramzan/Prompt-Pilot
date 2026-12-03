@@ -210,10 +210,9 @@ function dollars(value) {
 function updateEstimate() {
   const steps = workflowSteps[$("workflow").value] || [""];
   const budget = Math.max(1, Number($("output-budget").value) || 500);
-  const noteAllowance = $("private-notes").checked ? 450 : 0;
   const input = steps.reduce((total, step, index) => {
     const text = buildPrompt(compiled(), attachment, index === steps.length - 1 ? formatInstruction() : "", step);
-    return total + Math.ceil(new TextEncoder().encode(text).length / 4) + noteAllowance + (index ? budget : 0);
+    return total + Math.ceil(new TextEncoder().encode(text).length / 4) + (index ? budget : 0);
   }, 0);
   const output = budget * steps.length;
   const costs = slots.map((slot, index) => cost(rates(index, slot.provider.value), input, output));
@@ -301,7 +300,7 @@ async function runSide(selection, settings, card) {
     for (const [index, step] of settings.steps.entries()) {
       card.replaceChildren(node("p", `Step ${index + 1} of ${settings.steps.length}…`));
       const prompt = buildPrompt(settings.base, settings.document, index === settings.steps.length - 1 ? settings.instruction : "", step, previous);
-      const response = await api("/api/studio/run", {provider: selection.provider, model: selection.model, prompt, use_context: settings.useContext});
+      const response = await api("/api/studio/run", {provider: selection.provider, model: selection.model, prompt});
       steps.push(response);
       previous = response.answer;
     }
@@ -344,7 +343,7 @@ $("diagnose").onclick = () => {
   output.replaceChildren(...(findings.length ? findings : ["No issues found by the clarity checks."]).map((item) => node("li", item)));
   output.hidden = false;
 };
-for (const id of ["workflow", "format", "criteria", "private-notes", "in-a", "out-a", "in-b", "out-b", "output-budget"]) {
+for (const id of ["workflow", "format", "criteria", "in-a", "out-a", "in-b", "out-b", "output-budget"]) {
   $(id).oninput = updateEstimate;
 }
 $("context-file").onchange = async (event) => {
@@ -392,14 +391,14 @@ $("export-api").onclick = () => {
     const json = JSON.stringify({provider: slot.provider.value, model: slot.model.value, prompt});
     const quoted = "'" + json.replaceAll("'", "'\"'\"'") + "'";
     download("promptpilot-run.sh", `curl --fail-with-body -H 'Content-Type: application/json' -d ${quoted} ${location.origin}/api/studio/run\n`, "text/plain");
-    $("status").textContent = "Exported Model A request. Reference documents and private notes are excluded.";
+    $("status").textContent = "Exported Model A request. Reference documents are excluded.";
   } catch (error) { $("status").textContent = error.message; }
 };
 $("run-models").onclick = async () => {
   try {
     const settings = {base: compiled(true), document: attachment, format: $("format").value,
       criteria: $("criteria").value.split(",").map((value) => value.trim()).filter(Boolean),
-      steps: workflowSteps[$("workflow").value] || [""], instruction: formatInstruction(), useContext: $("private-notes").checked};
+      steps: workflowSteps[$("workflow").value] || [""], instruction: formatInstruction()};
     const selections = slots.map((slot, index) => ({provider: slot.provider.value, model: slot.model.value, rate: rates(index, slot.provider.value)}));
     if (selections.some(({model}) => !model)) throw new Error("Choose two connected models or load the example.");
     if (selections.some(({provider}) => provider !== "openrouter") && !confirm("Run both models? Gemini and Groq are free within their free account limits. Confirm your connected accounts have billing disabled.")) return;

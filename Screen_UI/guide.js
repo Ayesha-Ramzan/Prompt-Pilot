@@ -8,7 +8,7 @@
     ["#tools-arrow", "Show or hide", "This arrow tucks these options away and brings them back."],
     ["#output-switch", "Text, Image or Voice", "Choose what Generate should make. Only free models are used."],
     [".search-toggle", "Web search", "Turn on for fresh answers with source links."],
-    ["#toggle-options", "Reply options", "Choose the reply language or use your notes."],
+    ["#toggle-options", "Reply options", "Choose the language of the reply."],
     ["#composer-model", "Model", "Change the text model right here."],
     ["#send-button", "Go", "Send it. Enter works too. While a reply is written, this becomes Stop (or press Esc)."],
     ["#new-chat", "New chat", "Start fresh for a new topic. It saves tokens."],

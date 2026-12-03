@@ -35,7 +35,7 @@ const elements = Object.fromEntries([
   "provider-status", "toast", "model-select", "refresh-models", "model-state", "thinking-level",
   "temperature", "temperature-value", "system-instructions", "save-preferences", "model-pill-name",
   "top-p", "top-p-value", "top-k", "top-k-value",
-  "image-options", "image-model", "image-ratio", "voice-input", "reply-language", "reply-language-custom", "use-notes-toggle", "provider-select",
+  "image-options", "image-model", "image-ratio", "voice-input", "reply-language", "reply-language-custom", "provider-select",
   "image-model-settings", "refresh-image-models", "image-model-state", "voice-select", "attach-image", "reference-image-input", "reference-preview", "reference-preview-image", "remove-reference", "reply-chip", "reply-chip-label", "reply-chip-text", "reply-chip-close",
   "provider-help", "output-switch", "toggle-options", "voice-options", "speech-model", "speech-voice", "speech-voice-label", "speech-note", "chat-search", "rail-search", "rail-history", "context-meter", "context-meter-percent", "context-meter-bar", "context-meter-fill", "context-meter-detail", "model-price-note", "provider-key-link",
 ].map((id) => [id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), document.getElementById(id)]));
@@ -577,7 +577,7 @@ async function rewriteSpokenWords(current, instruction) {
   const result = await api("/api/chat", { method: "POST", body: JSON.stringify({
     message: `You edit words that will be read aloud.\nCurrent words:\n"""${current}"""\n\nRequested change: ${instruction}\n\nReply with only the final words to read aloud, in the same language. No quotes, labels, or explanations.`,
     mode: "chat", search_web: false, model: preferences.model, temperature: 0.2, top_p: preferences.topP, top_k: preferences.topK,
-    thinking_level: "off", system_instructions: "", reply_language: "auto", use_context: false, messages: [],
+    thinking_level: "off", system_instructions: "", reply_language: "auto", messages: [],
   }) });
   return String(result.answer || "").trim().replace(/^["“'”]+|["”'“]+$/g, "").trim();
 }
@@ -675,7 +675,6 @@ function setMode(mode) {
   elements.outputSwitch.querySelector(`input[value="${state.output}"]`).checked = true;
   elements.imageOptions.classList.toggle("hidden", state.mode !== "image" && !generatingImage);
   elements.searchToggle.closest("label").classList.toggle("hidden", generatingMedia);
-  // Image generation keeps Reply options so "Use my notes" can shape the picture.
   elements.toggleOptions.classList.toggle("hidden", generatingVoice);
   if (generatingVoice) document.getElementById("reply-options").hidden = true;
   elements.toggleOptions.setAttribute("aria-expanded", String(!document.getElementById("reply-options").hidden));
@@ -829,7 +828,7 @@ async function loadImageModels() {
       ? `${openRouterCount} free OpenRouter image model${openRouterCount > 1 ? "s" : ""} (checked $0). The first one is used unless you pick another here.`
       : `${result.connected === false ? "OpenRouter is not connected" : "OpenRouter lists no $0 image model right now"}, so Pollinations is used: free, no key, small watermark. Your image prompt is sent to Pollinations.`;
     const note = elements.imageOptions.querySelector("small");
-    if (note) note.textContent = usesPollinations ? "Free · Pollinations · your prompt (and matching notes, if “Use my notes” is on) is sent to pollinations.ai" : "Free · checked $0 OpenRouter model";
+    if (note) note.textContent = usesPollinations ? "Free · Pollinations · your prompt is sent to pollinations.ai" : "Free · checked $0 OpenRouter model";
   } catch (error) {
     elements.imageModel.innerHTML = `<option value="">${esc(error.message)}</option>`;
     elements.imageModelSettings.innerHTML = `<option value="">${esc(error.message)}</option>`;
@@ -847,7 +846,7 @@ async function generateImage(index) {
   if (button) { button.disabled = true; button.textContent = "Generating image…"; }
   setBusy(true, "Generating image…");
   try {
-    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: imagePromptFrom(message.content), aspect_ratio: elements.imageRatio.value, reference_image: message.referenceImage || "", use_context: elements.useNotesToggle.checked }) });
+    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: imagePromptFrom(message.content), aspect_ratio: elements.imageRatio.value, reference_image: message.referenceImage || "" }) });
     message.imageUrl = result.url;
     message.imageCost = result.cost;
     saveMessages();
@@ -872,7 +871,7 @@ async function generateImageFromPrompt(promptText) {
   renderMessages();
   setBusy(true, "Generating image…");
   try {
-    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: promptText, aspect_ratio: elements.imageRatio.value, reference_image: referenceImage, use_context: elements.useNotesToggle.checked }) });
+    const result = await api("/api/images", { method: "POST", body: JSON.stringify({ model, prompt: promptText, aspect_ratio: elements.imageRatio.value, reference_image: referenceImage }) });
     state.messages.push({ role: "assistant", content: `Image generated with ${model}.`, mode: "image-result", imageUrl: result.url, imageCost: result.cost });
     clearReferenceImage();
   } catch (error) {
@@ -1339,7 +1338,6 @@ async function sendMessage(options = {}) {
         thinking_level: preferences.thinking,
         system_instructions: preferences.systemInstructions,
         reply_language: elements.replyLanguage.value === "custom" ? elements.replyLanguageCustom.value.trim() : elements.replyLanguage.value,
-        use_context: elements.useNotesToggle.checked,
         messages: state.messages.slice(0, -1).filter(({ content }) => content).map(({ role, content }) => ({ role, content })),
     }, { signal: controller.signal, progress });
     state.messages.push({ role: "assistant", content: result.answer, sources: result.sources, model: result.model, mode: requestMode, usage: result.usage, ...(referenceImage ? { referenceImage } : {}) });
@@ -1552,12 +1550,6 @@ elements.replyLanguage.addEventListener("change", () => {
 elements.replyLanguageCustom.addEventListener("input", () => {
   preferences.customLanguage = elements.replyLanguageCustom.value;
   localStorage.setItem("promptpilot.customLanguage", preferences.customLanguage);
-});
-// On unless this browser's user turned it off.
-elements.useNotesToggle.checked = localStorage.getItem("promptpilot.useNotes") !== "off";
-elements.useNotesToggle.addEventListener("change", () => {
-  localStorage.setItem("promptpilot.useNotes", elements.useNotesToggle.checked ? "on" : "off");
-  toast(elements.useNotesToggle.checked ? "Matching notes may be sent to the selected model" : "Saved notes will stay local for model requests");
 });
 document.getElementById("reset-generation").addEventListener("click", () => {
   Object.assign(preferences, generationDefaults);

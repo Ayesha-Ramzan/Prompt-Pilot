@@ -1,6 +1,6 @@
-"""Shared fixtures: a real PromptPilot server on a free port, a throwaway database, and fake providers.
+"""Shared fixtures: a real PromptPilot server on a free port, and fake providers.
 
-Nothing here reaches the internet or touches data/.
+Nothing here reaches the internet.
 """
 import http.client
 import json
@@ -41,12 +41,10 @@ def provider():
 
 
 @pytest.fixture
-def server(tmp_path, monkeypatch, provider):
+def server(monkeypatch, provider):
     def no_network(*args, **kwargs):
         raise AssertionError("a test tried to reach the internet")
 
-    monkeypatch.setattr(app, "DATA_DIR", tmp_path / "data")
-    monkeypatch.setattr(app, "DATABASE", tmp_path / "data" / "test.sqlite3")
     monkeypatch.setattr(app, "_provider_keys", {})
     monkeypatch.setattr(app, "_provider_config", {"provider": "openrouter", "base_url": "https://openrouter.ai/api/v1"})
     monkeypatch.setattr(app, "call_model", provider)

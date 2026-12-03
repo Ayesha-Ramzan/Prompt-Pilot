@@ -733,18 +733,6 @@ h1 em {
   gap: 10px;
   flex-wrap: wrap;
 }
-.notes-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #687568;
-  font-size: 12px;
-  cursor: pointer;
-}
-.notes-toggle small {
-  color: #879185;
-  font-size: 12px;
-}
 .attach-image-button,
 .speak-answer {
   cursor: pointer;
@@ -1070,11 +1058,8 @@ body {
   font-size: 13px;
   font-weight: 600;
 }
-.composer-tools :is(.notes-toggle,.search-toggle,.language-control,.language-control select,.custom-language) {
+.composer-tools :is(.search-toggle,.language-control,.language-control select,.custom-language) {
   font-size: 12px;
-}
-.notes-toggle small {
-  display: none;
 }
 .send-button {
   width: 38px;
@@ -1174,9 +1159,6 @@ body {
 }
 .settings-modal .setting-field input[type=range],
 .free-project-check input,
-.notes-toggle input {
-  accent-color: var(--accent);
-}
 .settings-modal :is(.primary-button,.secondary-button) {
   min-height: 36px;
   height: auto;
@@ -1848,7 +1830,7 @@ body,
 .composer textarea::placeholder {
   color: var(--muted-2);
 }
-.composer-tools :is(.notes-toggle,.search-toggle,.language-control,.language-control select,.custom-language) {
+.composer-tools :is(.search-toggle,.language-control,.language-control select,.custom-language) {
   color: var(--subtle);
 }
 .toggle-track {
@@ -3074,7 +3056,7 @@ html[data-theme="sage"] :is(.history-label, .quick-starts h2, .sample figcaption
 .options-strip .media-options small {
   margin: 0;
 }
-.options-strip :is(.notes-toggle, .language-control) {
+.options-strip :is(.language-control) {
   white-space: nowrap;
 }
 @media (max-width: 680px) {

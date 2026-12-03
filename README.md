@@ -101,9 +101,9 @@ The tests use a temporary database and fake providers. They never read `data/`, 
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest                      # everything
-.venv/bin/python -m pytest tests/test_api.py    # backend only, no browser
+.venv/bin/pip install -r tests/requirements-dev.txt
+.venv/bin/python -m pytest tests                # everything
+.venv/bin/python -m pytest tests/test_api.py  # backend only, no browser
 ```
 
 Browser tests use the installed Google Chrome. Without it, run `.venv/bin/playwright install chromium` and remove `channel="chrome"` in `tests/test_e2e.py`.

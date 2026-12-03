@@ -177,7 +177,7 @@ async function loadProviders() {
   if (providers.length) {
     $("connection-state").textContent = "Choose two models from your connected providers.";
   } else {
-    const link = node("a", "Connect a provider in Assistant → Settings");
+    const link = node("a", "Connect a provider from the terminal (see Assistant → Settings)");
     link.href = "/?settings=1#assistant";
     link.target = "_top";
     $("connection-state").replaceChildren(link, document.createTextNode(" or load example results below."));

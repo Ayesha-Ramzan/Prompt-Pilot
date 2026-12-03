@@ -80,10 +80,10 @@ def test_send_a_message_and_keep_it_after_reload(open_page, provider):
 
 
 def test_server_error_is_shown_and_the_app_stays_usable(open_page, provider):
-    provider.error = RuntimeError("Add your provider API key in Settings.")
+    provider.error = RuntimeError("No provider key is connected.")
     page = open_page(allow=("502",))
     send(page, "hello")
-    expect(replies(page).last).to_contain_text("Add your provider API key")
+    expect(replies(page).last).to_contain_text("No provider key")
     expect(page.locator("#send-button")).to_be_enabled()
 
 
@@ -95,18 +95,14 @@ def test_non_json_error_page_gives_a_readable_message(open_page):
     expect(replies(page).last).not_to_contain_text("Unexpected token")
 
 
-def test_connect_key_in_settings(open_page, monkeypatch):
-    monkeypatch.setattr(app, "list_free_models", lambda force_refresh=False: [{"id": "x/y:free", "name": "Test model"}])
-    monkeypatch.setattr(app, "list_free_media", lambda kind: [])
+def test_settings_explain_terminal_key_entry(open_page):
     page = open_page()
     page.locator("#top-settings").click()
-    page.locator("#save-key").click()
-    expect(page.locator("#key-state")).to_contain_text("Paste your API key")
-    page.locator("#api-key").fill("test-key-value")
-    page.locator("#save-key").click()
-    expect(page.locator("#key-state")).to_contain_text("Connected")
-    expect(page.locator("#api-key")).to_have_value("")
-    assert "test-key-value" not in page.evaluate("JSON.stringify(localStorage)")
+    assert page.locator("input[type=password]").count() == 0  # no key field in the browser
+    expect(page.locator("#connect-command")).to_have_text("python3 app.py --connect openrouter")
+    page.locator("#provider-select").select_option("groq")
+    expect(page.locator("#connect-command")).to_have_text("python3 app.py --connect groq")
+    expect(page.locator("#key-state")).to_contain_text("not connected")
 
 
 def test_model_and_user_html_is_never_executed(open_page, provider):
@@ -258,9 +254,9 @@ def test_mobile_drawer_and_settings(open_page, width, height):
     page.wait_for_timeout(500)
     assert unreachable(page, ["#new-chat", "#top-settings"]) == []
     page.locator("#top-settings").click()
-    assert unreachable(page, ["#close-settings", "#api-key"]) == []
-    page.locator("#save-key").scroll_into_view_if_needed()
-    assert unreachable(page, ["#save-key"]) == []
+    assert unreachable(page, ["#close-settings", "#provider-select"]) == []
+    page.locator("#check-connection").scroll_into_view_if_needed()
+    assert unreachable(page, ["#check-connection", "#copy-command"]) == []
     assert overflow(page) <= 0
 
 

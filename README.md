@@ -17,10 +17,19 @@ Requires Python 3.10 or newer. There is nothing to install.
 ```bash
 git clone https://github.com/Ayesha-Ramzan/Prompt-Pilot.git
 cd Prompt-Pilot
-python3 app.py
+python3 app.py --connect openrouter
 ```
 
-Open <http://127.0.0.1:8765>, go to **Settings**, and connect an API key.
+Paste your API key in the terminal when asked. Nothing is shown while you type. Then open <http://127.0.0.1:8765>.
+
+### Why keys are entered in the terminal, not the browser
+
+A key typed into a web page can be read by browser extensions and injected scripts. In the terminal it stays out of the page, the browser storage, and your shell history. PromptPilot's browser interface has no key field at all. **Settings** only shows which provider is connected and the command to run.
+
+- Use `--connect` with `openrouter`, `google`, `groq`, or `custom`. Repeat it to connect several: `python3 app.py --connect openrouter --connect groq`.
+- The key prompt is hidden. Do not type the key inside the command itself (for example `OPENROUTER_API_KEY=... python3 app.py`), because your shell saves commands in its history.
+- To add or change a key, stop the server with `Ctrl+C` and run the command again. Keys are cleared whenever the server stops.
+- For Gemini and Groq the terminal asks you to confirm the key belongs to a free account with billing disabled. For `custom` it asks for the https base URL, an optional model name, and a yes that charges may apply.
 
 | Provider | Used for | Key requirement |
 | --- | --- | --- |
@@ -71,7 +80,7 @@ These are instructions sent with each request, not model training, so a small mo
 
 ## Privacy and security
 
-- API keys stay in server memory and are cleared when the server stops. They are never written to disk, browser storage, or logs.
+- API keys are entered only in the terminal. The browser never sees or sends one, and the server refuses keys sent from the page. They stay in server memory and are cleared when the server stops. They are never written to disk, browser storage, or logs.
 - The server listens on `127.0.0.1` only and rejects requests from other websites.
 - Chat history and Prompt Studio versions are stored in your browser.
 - Shared knowledge in `knowledge/` ships with the app. For each Assistant request, PromptPilot picks up to two sections whose keywords match (at most 1,800 characters, about 450 tokens) and sends them with your message. Nothing extra is sent when nothing matches. This is retrieval, not model training. To add a topic, add a `## ` section with a `Keywords:` line to a Markdown file there; keep personal data out because it is public.
@@ -121,5 +130,5 @@ AGENTS.md            Contributor rules
 | --- | --- | --- |
 | `PROMPTPILOT_PORT` | `8765` | Server port |
 | `PROMPTPILOT_DATA_DIR` | `./data` | Where the notes database is kept |
-| `OPENROUTER_API_KEY` | none | Optional key loaded at startup |
+| `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` | none | Optional keys read at startup. Prefer `--connect`, which keeps the key out of shell history. |
 | `PROMPTPILOT_HOST` | `127.0.0.1` | Bind address. Keep the default: the app has no login, so do not expose it to a network. |

@@ -628,8 +628,7 @@ h1 em {
   font-size: 12px;
   outline: 0;
 }
-.setting-field input[type=url],
-.custom-provider-fields .setting-field input {
+.setting-field input[type=url] {
   width: 100%;
   min-height: 37px;
   border: 1px solid #dfe5dd;
@@ -641,8 +640,7 @@ h1 em {
   font-size: 12px;
   outline: 0;
 }
-.setting-field input[type=url]:focus,
-.custom-provider-fields .setting-field input:focus {
+.setting-field input[type=url]:focus {
   border-color: #8eaf8d;
 }
 .setting-field select:focus,
@@ -3543,4 +3541,46 @@ html[data-theme] .send-button.is-stop:hover {
   font-style: italic;
 }
 
-.custom-provider-fields:not(.hidden) { display: grid; gap: 10px; margin-bottom: 10px; }
+.connect-box {
+  margin: 10px 0 12px;
+  padding: 12px;
+  border: 1px solid #dfe5dd;
+  border-radius: 8px;
+  background: #fbfcfa;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #29352a;
+}
+.connect-box p { margin: 0 0 8px; }
+.connect-steps { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.command-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; margin-top: 5px; }
+.command-row code {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 8px 9px;
+  border-radius: 6px;
+  background: #1f2a21;
+  color: #f3f7ef;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: all;
+}
+.command-row button {
+  border: 1px solid #b9c7b6;
+  border-radius: 6px;
+  background: #fff;
+  color: #29352a;
+  padding: 7px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.command-row button:focus-visible { outline: 2px solid #4d6b3b; outline-offset: 2px; }
+.connect-box kbd {
+  padding: 1px 5px;
+  border: 1px solid #c9d3c6;
+  border-radius: 4px;
+  background: #fff;
+  font: 11px ui-monospace, monospace;
+}
+.connect-extra { color: #5a6a5b; }

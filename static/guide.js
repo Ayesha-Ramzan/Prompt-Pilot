@@ -16,7 +16,7 @@
     ["#history-list", "History", "Your earlier chats stay in this browser."],
     ["#context-meter", "Context window", "Shows how full this chat’s memory is."],
     ["#open-studio", "Prompt Studio", "Compare two models on the same prompt."],
-    ["#top-settings", "Settings", "Connect your API key here first."],
+    ["#top-settings", "Settings", "See which provider is connected. Keys are entered in the terminal, not here."],
     ["#sidebar-close", "Hide sidebar", "Hide it for more space. The same icon brings it back."],
   ];
   const trigger = document.getElementById("start-guide");

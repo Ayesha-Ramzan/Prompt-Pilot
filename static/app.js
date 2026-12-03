@@ -11,6 +11,7 @@ if (!storedChats.length) {
 storedChats.sort((a, b) => (b.updated || 0) - (a.updated || 0));
 
 const state = {
+  connected: [], // providers whose keys were entered in the terminal
   mode: "prompt",
   output: ["image", "voice"].includes(localStorage.getItem("promptpilot.output")) ? localStorage.getItem("promptpilot.output") : "text",
   speechModels: [],
@@ -30,13 +31,13 @@ const state = {
 const elements = Object.fromEntries([
   "composer-model", "composer-model-field", "composer-tools", "tools-arrow", "new-chat", "open-chat", "open-studio", "studio-frame", "sidebar", "sidebar-open", "sidebar-close", "sidebar-backdrop", "display-name", "profile-name", "profile-avatar", "top-settings", "chat-view", "history-list",
   "welcome", "conversation", "message-input", "send-button", "search-toggle", "busy-state",
-  "busy-label", "settings-modal", "close-settings", "api-key", "toggle-key", "save-key", "key-state",
+  "busy-label", "settings-modal", "close-settings", "check-connection", "connect-command", "copy-command", "connect-extra", "key-state",
   "provider-status", "toast", "model-select", "refresh-models", "model-state", "thinking-level",
   "temperature", "temperature-value", "system-instructions", "save-preferences", "model-pill-name",
   "top-p", "top-p-value", "top-k", "top-k-value",
   "image-options", "image-model", "image-ratio", "voice-input", "reply-language", "reply-language-custom", "use-notes-toggle", "provider-select",
   "image-model-settings", "refresh-image-models", "image-model-state", "voice-select", "attach-image", "reference-image-input", "reference-preview", "reference-preview-image", "remove-reference", "reply-chip", "reply-chip-label", "reply-chip-text", "reply-chip-close",
-  "provider-help", "api-key-label", "output-switch", "toggle-options", "voice-options", "speech-model", "speech-voice", "speech-voice-label", "speech-note", "chat-search", "rail-search", "rail-history", "context-meter", "context-meter-percent", "context-meter-bar", "context-meter-fill", "context-meter-detail", "model-price-note", "provider-key-link",
+  "provider-help", "output-switch", "toggle-options", "voice-options", "speech-model", "speech-voice", "speech-voice-label", "speech-note", "chat-search", "rail-search", "rail-history", "context-meter", "context-meter-percent", "context-meter-bar", "context-meter-fill", "context-meter-detail", "model-price-note", "provider-key-link",
 ].map((id) => [id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), document.getElementById(id)]));
 
 const generationDefaults = {temperature: 0.25, thinking: "off", topP: 0.95, topK: 40};
@@ -58,14 +59,14 @@ const preferences = {
 };
 
 const providerInfo = {
-  openrouter: { name: "OpenRouter", keyUrl: "https://openrouter.ai/keys", keyLabel: "OpenRouter API key" },
-  google: { name: "Google Gemini", keyUrl: "https://aistudio.google.com/app/apikey", keyLabel: "Google AI API key" },
-  groq: { name: "Groq", keyUrl: "https://console.groq.com/keys", keyLabel: "Groq API key" },
+  openrouter: { name: "OpenRouter", keyUrl: "https://openrouter.ai/keys" },
+  google: { name: "Google Gemini", keyUrl: "https://aistudio.google.com/app/apikey" },
+  groq: { name: "Groq", keyUrl: "https://console.groq.com/keys" },
+  custom: { name: "Custom provider", keyUrl: "" },
 };
 
 function esc(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-  custom: { name: "Custom provider", keyUrl: "", keyLabel: "API key for your provider" },
 }
 
 function formatInline(text) {
@@ -729,11 +730,11 @@ async function api(path, options = {}) {
 async function updateStatus() {
   try {
     const result = await api("/api/status");
-    elements.providerStatus.textContent = result.key_configured ? `${providerInfo[result.provider]?.name || "Provider"} connected` : "API key needed";
+    elements.providerStatus.textContent = result.key_configured ? `${providerInfo[result.provider]?.name || "Provider"} connected` : "Not connected";
     if (result.key_configured && result.provider) preferences.provider = result.provider;
+    state.connected = result.connected || [];
     elements.providerSelect.value = preferences.provider;
     updateProviderFields();
-    elements.keyState.textContent = result.key_configured ? "Key is active for this session" : "Key is not configured";
   } catch {
     elements.providerStatus.textContent = "Server unavailable";
   }
@@ -766,7 +767,7 @@ async function loadModels(force = false) {
     if (preferences.model) localStorage.setItem("promptpilot.model", preferences.model);
     elements.modelSelect.value = preferences.model;
     elements.modelState.textContent = preferences.provider === "openrouter"
-      ? (result.models.length > 1 ? `${result.models.length - 1} free text models available. Price is checked before each request.` : "Connect your API key to load free text models.")
+      ? (result.models.length > 1 ? `${result.models.length - 1} free text models available. Price is checked before each request.` : "Connect a provider first (see the steps under Provider connection) to load free text models.")
       : `${result.models.length} free-tier text models. Use a key from a free account with billing disabled.`;
     updateModelBadge();
     syncComposerModel();
@@ -790,11 +791,14 @@ async function loadModels(force = false) {
 
 function updateProviderFields() {
   const provider = elements.providerSelect.value;
-  document.getElementById("free-project-check").classList.toggle("hidden", provider === "openrouter" || provider === "custom");
-  document.getElementById("custom-provider-fields").classList.toggle("hidden", provider !== "custom");
   const info = providerInfo[provider] || providerInfo.openrouter;
-  elements.apiKeyLabel.textContent = info.keyLabel;
-  elements.apiKey.placeholder = provider === "openrouter" ? "sk-or-v1-…" : (provider === "custom" ? "Paste your provider’s API key" : `Paste your ${info.name} key`);
+  const connected = (state.connected || []).includes(provider);
+  elements.connectCommand.textContent = `python3 app.py --connect ${provider}`;
+  elements.connectExtra.classList.toggle("hidden", provider === "openrouter");
+  elements.connectExtra.textContent = provider === "custom"
+    ? "The terminal asks for the https base URL, an optional model name, and a yes to confirm that charges may apply, then your key."
+    : provider === "openrouter" ? "" : "The terminal first asks you to confirm the key belongs to a free account with billing disabled.";
+  elements.keyState.textContent = connected ? `${info.name} is connected for this session.` : `${info.name} is not connected yet.`;
   elements.providerHelp.textContent = provider === "openrouter"
     ? "Live text models are filtered to $0 input and output prices."
     : provider === "custom"
@@ -837,7 +841,7 @@ async function generateImage(index) {
   if (state.busy) return toast("Wait for the current reply to finish.");
   const message = state.messages[index];
   const model = elements.imageModel.value;
-  if (!model) return toast("No free image model is available on OpenRouter right now. Connect OpenRouter in Settings, or try again later.", true);
+  if (!model) return toast("No free image model is available on OpenRouter right now. Connect OpenRouter in the terminal (see Settings), or try again later.", true);
   if (message.referenceImage && elements.imageModel.selectedOptions[0]?.dataset.reference === "false") return toast("This image model does not support reference images. Choose one marked “reference images”.", true);
   const button = elements.conversation.querySelector(`[data-generate-image="${index}"]`);
   if (button) { button.disabled = true; button.textContent = "Generating image…"; }
@@ -859,7 +863,7 @@ async function generateImage(index) {
 async function generateImageFromPrompt(promptText) {
   const model = elements.imageModel.value;
   const referenceImage = state.referenceImage;
-  if (!model) return toast("No free image model is available on OpenRouter right now. Connect OpenRouter in Settings, or try again later.", true);
+  if (!model) return toast("No free image model is available on OpenRouter right now. Connect OpenRouter in the terminal (see Settings), or try again later.", true);
   if (referenceImage && elements.imageModel.selectedOptions[0]?.dataset.reference === "false") return toast("This image model does not support reference images. Choose one marked “reference images”.", true);
   state.messages.push({ role: "user", content: promptText, mode: "generate-image", ...(referenceImage ? { referenceImage } : {}) });
   elements.messageInput.value = "";
@@ -1460,52 +1464,31 @@ elements.settingsModal.addEventListener("keydown", (event) => {
     }
   }
 });
-elements.toggleKey.addEventListener("click", () => {
-  const reveal = elements.apiKey.type === "password";
-  elements.apiKey.type = reveal ? "text" : "password";
-  elements.toggleKey.textContent = reveal ? "Hide" : "Show";
-});
-elements.saveKey.addEventListener("click", async () => {
-  const confirmation = document.getElementById("free-project-confirm");
-  const provider = elements.providerSelect.value;
-  if (!elements.apiKey.value.trim()) {
-    elements.keyState.textContent = "Paste your API key first.";
-    elements.apiKey.focus();
-    return;
-  }
-  const customBox = document.getElementById("custom-risk-confirm");
-  const customUrl = document.getElementById("custom-base-url");
-  if (provider === "custom") {
-    if (!customUrl.value.trim()) {
-      elements.keyState.textContent = "Enter your provider’s API base URL.";
-      customUrl.focus();
-      return;
-    }
-    if (!customBox.checked) {
-      elements.keyState.textContent = "Confirm that this provider may charge you, then connect.";
-      customBox.focus();
-      return;
-    }
-  } else if (provider !== "openrouter" && !confirmation.checked) {
-    elements.keyState.textContent = "Confirm your account is on the free tier, then connect.";
-    confirmation.focus();
-    return;
-  }
-  elements.saveKey.disabled = true;
-  elements.providerSelect.disabled = true;
-  elements.keyState.textContent = "Connecting and loading models…";
+elements.copyCommand.addEventListener("click", async () => {
   try {
-    await api("/api/settings", { method: "POST", body: JSON.stringify({ api_key: elements.apiKey.value, provider, free_project_confirmed: confirmation.checked, ...(provider === "custom" ? { base_url: customUrl.value, model: document.getElementById("custom-model").value, custom_risk_confirmed: customBox.checked } : {}) }) });
+    await navigator.clipboard.writeText(elements.connectCommand.textContent);
+    elements.copyCommand.textContent = "Copied";
+  } catch {
+    elements.copyCommand.textContent = "Select and copy";
+  }
+  setTimeout(() => { elements.copyCommand.textContent = "Copy"; }, 1800);
+});
+elements.checkConnection.addEventListener("click", async () => {
+  elements.checkConnection.disabled = true;
+  elements.keyState.textContent = "Checking…";
+  try {
+    await updateStatus();
+    const provider = elements.providerSelect.value;
+    if (!(state.connected || []).includes(provider)) return;
+    await api("/api/provider", { method: "POST", body: JSON.stringify({ provider }) });
     preferences.provider = provider;
+    localStorage.setItem("promptpilot.provider", provider);
     const loaded = await loadModels(true);
     if (!loaded) {
       elements.keyState.textContent = elements.modelState.textContent;
       return;
     }
-    elements.apiKey.value = "";
-    localStorage.setItem("promptpilot.provider", provider);
     await updateStatus();
-    elements.keyState.textContent = "Connected · " + (elements.modelSelect.selectedOptions[0]?.textContent.split(" · ")[0] || providerInfo[provider].name);
     void loadImageModels();
     void loadSpeechModels();
     elements.studioFrame.removeAttribute("src"); // Prompt Studio reloads its providers next time.
@@ -1513,31 +1496,23 @@ elements.saveKey.addEventListener("click", async () => {
   } catch (error) {
     elements.keyState.textContent = error.message;
   } finally {
-    elements.saveKey.disabled = false;
-    elements.providerSelect.disabled = false;
-  }
-});
-elements.apiKey.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !elements.saveKey.disabled) {
-    event.preventDefault();
-    elements.saveKey.click();
+    elements.checkConnection.disabled = false;
   }
 });
 elements.refreshModels.addEventListener("click", () => loadModels(true));
 elements.providerSelect.addEventListener("change", () => {
-  document.getElementById("free-project-confirm").checked = false;
   preferences.provider = elements.providerSelect.value;
   updateProviderFields();
+  if (!(state.connected || []).includes(preferences.provider)) return; // nothing to switch to until it is connected in the terminal
   api("/api/provider", { method: "POST", body: JSON.stringify({ provider: preferences.provider }) })
     .then(async () => {
-  document.getElementById("custom-risk-confirm").checked = false;
       localStorage.setItem("promptpilot.provider", preferences.provider);
       await loadModels(true);
       await loadImageModels();
     })
     .catch((error) => {
-      elements.keyState.textContent = error.message;
-      if (/connect this provider/i.test(error.message)) elements.keyState.textContent = "Add this provider’s API key below to load its model list.";
+      if (/not connected/i.test(error.message)) updateProviderFields(); // the command above already explains it
+      else elements.keyState.textContent = error.message;
     });
 });
 elements.voiceInput.addEventListener("click", startVoiceInput);

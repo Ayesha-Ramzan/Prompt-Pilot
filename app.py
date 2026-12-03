@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import html
@@ -9,6 +10,7 @@ import ipaddress
 import json
 import os
 import re
+import getpass
 import socket
 import sqlite3
 import sys
@@ -63,9 +65,12 @@ FREE_TEXT_PROVIDERS = set(PROVIDER_PRESETS)
 FREE_PROJECT_PROVIDERS = {"google", "groq"}
 
 _key_lock = threading.Lock()
-_env_openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-_provider_keys = {"openrouter": _env_openrouter_key} if _env_openrouter_key else {}
-_provider_config = {"provider": "openrouter", "base_url": "https://openrouter.ai/api/v1"}
+# API keys are accepted only in the terminal (hidden prompt or environment), never from the browser.
+ENV_KEY_NAMES = {"openrouter": "OPENROUTER_API_KEY", "google": "GEMINI_API_KEY", "groq": "GROQ_API_KEY"}
+_provider_keys = {provider: os.environ.get(name, "").strip() for provider, name in ENV_KEY_NAMES.items()
+                  if os.environ.get(name, "").strip()}
+_first_connected = next(iter(_provider_keys), "openrouter")
+_provider_config = {"provider": _first_connected, "base_url": PROVIDER_PRESETS[_first_connected]["base_url"]}
 _custom = {"base_url": "", "model": ""}  # Custom provider address and optional model name, memory only.
 _model_cache: dict[str, dict] = {}
 _model_cache_updated = 0.0
@@ -426,6 +431,38 @@ def provider_connection(provider: str | None = None) -> tuple[dict, str]:
         return config, _provider_keys.get(config["provider"], "")
 
 
+def register_key(provider: str, api_key: str, base_url: str = "", model: str = "") -> None:
+    """Keep a provider key in memory and make that provider the active one. Terminal use only."""
+    global _provider_config, _model_cache, _model_cache_updated
+    with _key_lock:
+        if provider == "custom":
+            _custom["base_url"], _custom["model"] = base_url, model
+        _provider_keys[provider] = api_key
+        _provider_config = {"provider": provider, "base_url": provider_base_url(provider)}
+        _model_cache = {}
+        _model_cache_updated = 0.0
+
+
+def connect_in_terminal(provider: str) -> None:
+    """Ask for a provider's details in the terminal. The key is typed hidden, so it never lands in shell history."""
+    name = PROVIDER_PRESETS[provider]["name"]
+    base_url = model = ""
+    if provider == "custom":
+        base_url = clean_custom_url(input("API base URL (https://...): "))
+        model = input("Model name (press Enter to load the provider's model list): ").strip()[:180]
+        print(f"PromptPilot cannot check {name} prices, so requests may be charged to your account.")
+        if input("Type yes to continue: ").strip().lower() not in {"y", "yes"}:
+            raise SystemExit("Cancelled.")
+    elif provider in FREE_PROJECT_PROVIDERS:
+        if input(f"Does this {name} key belong to a free account with billing disabled? (yes/no): ").strip().lower() not in {"y", "yes"}:
+            raise SystemExit("Cancelled. Use a key from a free account with billing disabled.")
+    api_key = getpass.getpass(f"{name} API key (hidden, nothing is shown while you type): ").strip()
+    if not api_key:
+        raise SystemExit("No key entered.")
+    register_key(provider, api_key, base_url, model)
+    print(f"{name} connected for this session. The key is kept in memory only.")
+
+
 def list_models(force_refresh: bool = False, connection: tuple[dict, str] | None = None) -> list[dict]:
     config, api_key = connection if connection is not None else provider_connection()
     provider = config["provider"]
@@ -505,7 +542,7 @@ def call_openrouter_speech(model: str, text: str, voice: str) -> dict:
     with _key_lock:
         api_key = _provider_keys.get("openrouter", "")
     if not api_key:
-        raise RuntimeError("Add your OpenRouter API key in Settings before using an AI voice.")
+        raise RuntimeError("Connect OpenRouter first: stop PromptPilot and run python3 app.py --connect openrouter. Then try the AI voice again.")
     # Rechecks the live price before every request.
     available = {item["id"]: item for item in list_free_media("speech")}
     if model not in available:
@@ -659,7 +696,7 @@ def call_model(messages: list[dict], model: str, temperature: float, effort: str
                connection: tuple[dict, str] | None = None, on_delta=None) -> tuple[str, str, dict]:
     config, api_key = connection if connection is not None else provider_connection()
     if not api_key:
-        raise RuntimeError("Add your provider API key in Settings before sending a message.")
+        raise RuntimeError("No provider key is connected. Stop PromptPilot and run python3 app.py --connect openrouter (or google, groq, custom), then reload.")
     provider = config["provider"]
     if provider not in FREE_TEXT_PROVIDERS:
         raise RuntimeError("No verified free text models are available for this provider.")
@@ -766,7 +803,7 @@ def call_openrouter_image(model: str, prompt: str, aspect_ratio: str, reference_
     with _key_lock:
         api_key = _provider_keys.get("openrouter", "")
     if not api_key:
-        raise RuntimeError("Add your OpenRouter API key in Settings before generating an image.")
+        raise RuntimeError("Connect OpenRouter first: stop PromptPilot and run python3 app.py --connect openrouter. Then generate the image again.")
     # Rechecks the live price before every request.
     available = {item["id"]: item for item in list_free_media("image")}
     if model not in available:
@@ -1026,7 +1063,8 @@ class Handler(BaseHTTPRequestHandler):
             with _key_lock:
                 provider = _provider_config["provider"]
                 configured = bool(_provider_keys.get(provider))
-            self.send_json(200, {"model": MODEL, "provider": provider, "key_configured": configured})
+                connected = [key for key, value in _provider_keys.items() if value]
+            self.send_json(200, {"model": MODEL, "provider": provider, "key_configured": configured, "connected": connected})
             return
         if self.path.startswith("/api/models"):
             try:
@@ -1103,38 +1141,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/settings":
-            api_key = body.get("api_key")
-            if not isinstance(api_key, str) or not api_key.strip():
-                self.send_json(400, {"error": "Paste your provider API key."})
-                return
-            provider = body.get("provider", "openrouter")
-            if not isinstance(provider, str) or provider not in FREE_TEXT_PROVIDERS:
-                self.send_json(400, {"error": "This provider has no verified free text models in PromptPilot."})
-                return
-            if provider in FREE_PROJECT_PROVIDERS and body.get("free_project_confirmed") is not True:
-                self.send_json(400, {"error": "Confirm that the key belongs to a free project or organization with billing disabled."})
-                return
-            if provider == "custom":
-                if body.get("custom_risk_confirmed") is not True:
-                    self.send_json(400, {"error": "Confirm that you understand this provider may charge you."})
-                    return
-                try:
-                    custom_url = clean_custom_url(body.get("base_url"))
-                except ValueError as error:
-                    self.send_json(400, {"error": str(error)})
-                    return
-                custom_model = body.get("model", "")
-                if not isinstance(custom_model, str) or len(custom_model.strip()) > 180:
-                    self.send_json(400, {"error": "The model name is too long."})
-                    return
-                with _key_lock:
-                    _custom["base_url"], _custom["model"] = custom_url, custom_model.strip()
-            with _key_lock:
-                _provider_keys[provider] = api_key.strip()
-                _provider_config = {"provider": provider, "base_url": provider_base_url(provider)}
-                _model_cache = {}
-                _model_cache_updated = 0.0
-            self.send_json(200, {"saved": True, "key_configured": True, "provider": provider, "storage": "memory"})
+            self.send_json(410, {"error": "API keys are not accepted in the browser. Stop PromptPilot and run: python3 app.py --connect openrouter (or google, groq, custom). Paste the key in the terminal when asked."})
             return
 
         if self.path == "/api/provider":
@@ -1144,7 +1151,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with _key_lock:
                 if not _provider_keys.get(provider):
-                    self.send_json(400, {"error": "Connect this provider’s API key first."})
+                    self.send_json(400, {"error": "This provider is not connected. Stop PromptPilot and run: python3 app.py --connect " + provider})
                     return
                 _provider_config = {"provider": provider, "base_url": provider_base_url(provider)}
                 _model_cache = {}
@@ -1342,7 +1349,26 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
 
-if __name__ == "__main__":
+def main() -> None:
+    parser = argparse.ArgumentParser(description="PromptPilot, a local-first prompt and research assistant.")
+    parser.add_argument("--connect", action="append", choices=sorted(PROVIDER_PRESETS), metavar="PROVIDER",
+                        help="enter a provider key in the terminal (hidden): " + ", ".join(sorted(PROVIDER_PRESETS)) + ". Repeat to add several.")
+    arguments = parser.parse_args()
+    try:
+        for provider in arguments.connect or []:
+            connect_in_terminal(provider)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
     print(f"PromptPilot is running at http://{HOST}:{PORT}")
     print(f"Personal context database: {DATABASE}")
+    with _key_lock:
+        connected = [PROVIDER_PRESETS[key]["name"] for key, value in _provider_keys.items() if value]
+    if connected:
+        print("Connected providers: " + ", ".join(connected))
+    else:
+        print("No API key connected yet. Press Ctrl+C and run: python3 app.py --connect openrouter")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

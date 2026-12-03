@@ -66,7 +66,7 @@ def test_error_after_streaming_started_is_sent_on_the_stream(call, monkeypatch):
 
 
 def test_provider_error_is_reported(call, provider):
-    provider.error = RuntimeError("Add your provider API key in Settings.")
+    provider.error = RuntimeError("Add your provider API key in the terminal.")
     status, result = call("POST", "/api/chat", {"message": "hi"})
     assert status == 502 and "API key" in result["error"]
 
@@ -86,11 +86,18 @@ def test_private_files_are_not_served(call, path):
     assert status == 404
 
 
-def test_api_key_is_never_stored_or_echoed(call):
-    status, saved = call("POST", "/api/settings", {"api_key": "sk-test-SECRET-123", "provider": "openrouter"})
-    assert status == 200
+def test_browser_cannot_set_an_api_key(call):
+    status, result = call("POST", "/api/settings", {"api_key": "sk-test-SECRET-123", "provider": "openrouter"})
+    assert status == 410 and "terminal" in result["error"]
     _, state = call("GET", "/api/status")
-    assert "SECRET" not in json.dumps([saved, state])
+    assert state["key_configured"] is False and state["connected"] == []
+
+
+def test_terminal_key_is_never_stored_or_echoed(call):
+    app.register_key("openrouter", "sk-test-SECRET-123")
+    _, state = call("GET", "/api/status")
+    assert state["key_configured"] is True and state["connected"] == ["openrouter"]
+    assert "SECRET" not in json.dumps(state)
     call("POST", "/api/context", {"body": "note"})
     assert b"SECRET" not in app.DATABASE.read_bytes()
 
@@ -158,20 +165,30 @@ def test_knowledge_is_added_only_for_matching_requests():
     assert 0 < len(found) <= app.KNOWLEDGE_CHAR_BUDGET + 2
 
 
-def test_custom_provider_needs_confirmation_and_a_public_https_address(call, monkeypatch):
+def test_custom_provider_is_typed_in_the_terminal(call, monkeypatch, capsys):
     monkeypatch.setattr(app, "is_public_web_url", lambda url: url.startswith("https://api.example.com"))
     monkeypatch.setattr(app, "_custom", {"base_url": "", "model": ""})
-    base = {"api_key": "sk-custom-SECRET", "provider": "custom", "base_url": "https://api.example.com/v1"}
-    assert call("POST", "/api/settings", base)[0] == 400  # no risk confirmation
-    confirmed = {**base, "custom_risk_confirmed": True}
-    for bad in ("http://api.example.com/v1", "https://10.0.0.5/v1", "", "https://u:p@api.example.com/v1"):
-        status, _ = call("POST", "/api/settings", {**confirmed, "base_url": bad})
-        assert status == 400, bad
-    status, saved = call("POST", "/api/settings", {**confirmed, "model": "my-model"})
-    assert status == 200
+    answers = iter(["https://api.example.com/v1/", "my-model", "yes"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    monkeypatch.setattr(app.getpass, "getpass", lambda prompt="": "sk-custom-SECRET")
+    app.connect_in_terminal("custom")
     _, state = call("GET", "/api/status")
-    assert state["provider"] == "custom"
-    assert "SECRET" not in json.dumps([saved, state])
-    assert app.list_custom_models("k") == [
-        {"id": "my-model", "name": "my-model", "reasoning_supported": False, "top_p_supported": False,
-         "top_k_supported": False, "context_window": None, "vision_supported": None}]
+    assert state["provider"] == "custom" and "SECRET" not in json.dumps(state)
+    assert "SECRET" not in capsys.readouterr().out
+    assert app.provider_connection() == ({"provider": "custom", "base_url": "https://api.example.com/v1"}, "sk-custom-SECRET")
+    assert app.list_custom_models("k")[0]["id"] == "my-model"
+
+
+@pytest.mark.parametrize("bad", ["http://api.example.com/v1", "https://10.0.0.5/v1", "", "https://u:p@api.example.com/v1"])
+def test_custom_provider_rejects_unsafe_addresses(monkeypatch, bad):
+    monkeypatch.setattr(app, "is_public_web_url", lambda url: url.startswith("https://api.example.com"))
+    with pytest.raises(ValueError):
+        app.clean_custom_url(bad)
+
+
+def test_free_tier_providers_need_a_yes_in_the_terminal(monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda prompt="": "no")
+    monkeypatch.setattr(app.getpass, "getpass", lambda prompt="": "k")
+    with pytest.raises(SystemExit):
+        app.connect_in_terminal("groq")
+    assert not app._provider_keys.get("groq")

@@ -5,8 +5,6 @@ chunk: a `Keywords:` line (English and Roman Urdu words that should find it) and
 Keep each body under 900 characters. Never add personal data. This text is public.
 
 Written in our own words from:
-- https://github.com/JahanzaibTayyab/Batch-82/tree/main/Quarter-1/class04_20260111
-- https://github.com/panaversity/learn-low-code-agentic-ai/tree/main/00_prompt_engineering
 - OpenAI, Anthropic and Google Gemini prompt design guides
 
 ## Zero-shot, one-shot and few-shot prompting

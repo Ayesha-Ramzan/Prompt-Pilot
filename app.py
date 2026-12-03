@@ -1361,6 +1361,13 @@ def main() -> None:
     arguments = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)  # show startup lines at once, even when output goes to a file
     try:
+        # Bind first, so a busy port is reported before asking for a key and before saying "running".
+        httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+    except OSError as error:
+        raise SystemExit(f"Cannot start on {HOST}:{PORT}: {error.strerror}.\n"
+                         "PromptPilot is probably already running. Stop it (press Ctrl+C in its terminal, or run: "
+                         f"fuser -k {PORT}/tcp), or use another port:\n  PROMPTPILOT_PORT={PORT + 1} python3 app.py") from None
+    try:
         for provider in arguments.connect or []:
             connect_in_terminal(provider)
     except ValueError as error:
@@ -1377,7 +1384,10 @@ def main() -> None:
         print("Connected providers: " + ", ".join(connected))
     else:
         print("No API key connected yet. Press Ctrl+C and run: python3 app.py --connect openrouter")
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped. Keys kept in memory were cleared.")
 
 
 if __name__ == "__main__":

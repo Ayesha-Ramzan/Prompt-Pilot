@@ -4,8 +4,7 @@ PromptPilot adds this file to the system prompt of every Assistant request, so e
 the same rules. "All modes" is always sent. Then one more section is sent for the selected mode:
 "Prompt builder", "Image prompts", or "Text generation". Edits apply on the next request.
 Keep the rules short and direct so small models follow them.
-Sources: Panaversity prompt-engineering course (six-part framework, class 04 syllabus) and
-OpenAI, Anthropic and Google Gemini prompt-design guides.
+Sources: OpenAI, Anthropic and Google Gemini prompt-design guides.
 
 ## All modes
 
@@ -97,8 +96,6 @@ Write the requested text directly, in the length, format, and tone the user aske
 
 Reference links behind these rules. This section is for people and is not sent to the model.
 
-- Class 04 presentation (slides 1 to 48): https://github.com/JahanzaibTayyab/Batch-82/tree/main/Quarter-1/class04_20260111
-- Panaversity prompt engineering (readme.md, six_part_prompting_framework.md): https://github.com/panaversity/learn-low-code-agentic-ai/tree/main/00_prompt_engineering
 - OpenAI prompt engineering: https://developers.openai.com/api/docs/guides/prompt-engineering
 - OpenAI image prompting: https://developers.openai.com/api/docs/guides/image-prompting
 - Anthropic prompt templates and variables: https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/prompt-templates-and-variables

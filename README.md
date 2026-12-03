@@ -102,6 +102,7 @@ The tests use a temporary database and fake providers. They never read `data/`, 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r tests/requirements-dev.txt
+export PYTHONDONTWRITEBYTECODE=1                 # optional: stops Python from creating __pycache__ folders
 .venv/bin/python -m pytest tests                # everything
 .venv/bin/python -m pytest tests/test_api.py  # backend only, no browser
 ```

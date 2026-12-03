@@ -50,7 +50,7 @@ const preferences = {
   temperature: Number(localStorage.getItem("promptpilot.temperature") ?? generationDefaults.temperature),
   thinking: localStorage.getItem("promptpilot.thinking") ?? generationDefaults.thinking,
   systemInstructions: localStorage.getItem("promptpilot.systemInstructions") || "",
-  provider: ["google", "groq"].includes(localStorage.getItem("promptpilot.provider")) ? localStorage.getItem("promptpilot.provider") : "openrouter",
+  provider: ["google", "groq", "custom"].includes(localStorage.getItem("promptpilot.provider")) ? localStorage.getItem("promptpilot.provider") : "openrouter",
   replyLanguage: localStorage.getItem("promptpilot.replyLanguage") || "auto",
   customLanguage: localStorage.getItem("promptpilot.customLanguage") || "",
   topP: Number(localStorage.getItem("promptpilot.topP") ?? generationDefaults.topP),
@@ -65,6 +65,7 @@ const providerInfo = {
 
 function esc(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  custom: { name: "Custom provider", keyUrl: "", keyLabel: "API key for your provider" },
 }
 
 function formatInline(text) {
@@ -789,18 +790,24 @@ async function loadModels(force = false) {
 
 function updateProviderFields() {
   const provider = elements.providerSelect.value;
-  document.getElementById("free-project-check").classList.toggle("hidden", provider === "openrouter");
+  document.getElementById("free-project-check").classList.toggle("hidden", provider === "openrouter" || provider === "custom");
+  document.getElementById("custom-provider-fields").classList.toggle("hidden", provider !== "custom");
   const info = providerInfo[provider] || providerInfo.openrouter;
   elements.apiKeyLabel.textContent = info.keyLabel;
-  elements.apiKey.placeholder = provider === "openrouter" ? "sk-or-v1-…" : `Paste your ${info.name} key`;
+  elements.apiKey.placeholder = provider === "openrouter" ? "sk-or-v1-…" : (provider === "custom" ? "Paste your provider’s API key" : `Paste your ${info.name} key`);
   elements.providerHelp.textContent = provider === "openrouter"
     ? "Live text models are filtered to $0 input and output prices."
-    : "Use a key from a Free Tier project or Free Plan organization with billing disabled.";
+    : provider === "custom"
+      ? "Your own OpenAI-compatible provider. PromptPilot cannot verify its prices, so charges may apply."
+      : "Use a key from a Free Tier project or Free Plan organization with billing disabled.";
   elements.modelPriceNote.textContent = provider === "openrouter"
     ? "Only OpenRouter text models priced at $0 input and output are shown and checked before requests."
-    : "Only supported free-tier text models are shown. Check your exact quota in the provider dashboard.";
+    : provider === "custom"
+      ? "Models come from your provider. PromptPilot does not check their prices. Check your provider’s billing."
+      : "Only supported free-tier text models are shown. Check your exact quota in the provider dashboard.";
+  elements.providerKeyLink.classList.toggle("hidden", provider === "custom");
   const link = elements.providerKeyLink.querySelector("a");
-  link.href = info.keyUrl;
+  link.href = info.keyUrl || "#";
   link.textContent = `${info.name} API keys ↗`;
 }
 
@@ -1466,7 +1473,20 @@ elements.saveKey.addEventListener("click", async () => {
     elements.apiKey.focus();
     return;
   }
-  if (provider !== "openrouter" && !confirmation.checked) {
+  const customBox = document.getElementById("custom-risk-confirm");
+  const customUrl = document.getElementById("custom-base-url");
+  if (provider === "custom") {
+    if (!customUrl.value.trim()) {
+      elements.keyState.textContent = "Enter your provider’s API base URL.";
+      customUrl.focus();
+      return;
+    }
+    if (!customBox.checked) {
+      elements.keyState.textContent = "Confirm that this provider may charge you, then connect.";
+      customBox.focus();
+      return;
+    }
+  } else if (provider !== "openrouter" && !confirmation.checked) {
     elements.keyState.textContent = "Confirm your account is on the free tier, then connect.";
     confirmation.focus();
     return;
@@ -1475,7 +1495,7 @@ elements.saveKey.addEventListener("click", async () => {
   elements.providerSelect.disabled = true;
   elements.keyState.textContent = "Connecting and loading models…";
   try {
-    await api("/api/settings", { method: "POST", body: JSON.stringify({ api_key: elements.apiKey.value, provider, free_project_confirmed: confirmation.checked }) });
+    await api("/api/settings", { method: "POST", body: JSON.stringify({ api_key: elements.apiKey.value, provider, free_project_confirmed: confirmation.checked, ...(provider === "custom" ? { base_url: customUrl.value, model: document.getElementById("custom-model").value, custom_risk_confirmed: customBox.checked } : {}) }) });
     preferences.provider = provider;
     const loaded = await loadModels(true);
     if (!loaded) {
@@ -1510,6 +1530,7 @@ elements.providerSelect.addEventListener("change", () => {
   updateProviderFields();
   api("/api/provider", { method: "POST", body: JSON.stringify({ provider: preferences.provider }) })
     .then(async () => {
+  document.getElementById("custom-risk-confirm").checked = false;
       localStorage.setItem("promptpilot.provider", preferences.provider);
       await loadModels(true);
       await loadImageModels();

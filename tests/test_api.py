@@ -156,3 +156,22 @@ def test_knowledge_is_added_only_for_matching_requests():
     assert app.knowledge_for("hello there") == ""
     found = app.knowledge_for("temperature and top-p, few-shot, tokens, image prompt")
     assert 0 < len(found) <= app.KNOWLEDGE_CHAR_BUDGET + 2
+
+
+def test_custom_provider_needs_confirmation_and_a_public_https_address(call, monkeypatch):
+    monkeypatch.setattr(app, "is_public_web_url", lambda url: url.startswith("https://api.example.com"))
+    monkeypatch.setattr(app, "_custom", {"base_url": "", "model": ""})
+    base = {"api_key": "sk-custom-SECRET", "provider": "custom", "base_url": "https://api.example.com/v1"}
+    assert call("POST", "/api/settings", base)[0] == 400  # no risk confirmation
+    confirmed = {**base, "custom_risk_confirmed": True}
+    for bad in ("http://api.example.com/v1", "https://10.0.0.5/v1", "", "https://u:p@api.example.com/v1"):
+        status, _ = call("POST", "/api/settings", {**confirmed, "base_url": bad})
+        assert status == 400, bad
+    status, saved = call("POST", "/api/settings", {**confirmed, "model": "my-model"})
+    assert status == 200
+    _, state = call("GET", "/api/status")
+    assert state["provider"] == "custom"
+    assert "SECRET" not in json.dumps([saved, state])
+    assert app.list_custom_models("k") == [
+        {"id": "my-model", "name": "my-model", "reasoning_supported": False, "top_p_supported": False,
+         "top_k_supported": False, "context_window": None, "vision_supported": None}]

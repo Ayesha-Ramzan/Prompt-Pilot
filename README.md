@@ -27,6 +27,7 @@ Open <http://127.0.0.1:8765>, go to **Settings**, and connect an API key.
 | [OpenRouter](https://openrouter.ai/keys) | Free text, image, and voice models | Only $0 models are used |
 | [Google Gemini](https://aistudio.google.com/app/apikey) | Free-tier text models | Free account with billing disabled |
 | [Groq](https://console.groq.com/keys) | Free-plan text models | Free account with billing disabled |
+| Other (your own) | Any OpenAI-compatible text API | Your own key. PromptPilot cannot check prices, so charges may apply |
 
 ## Features
 

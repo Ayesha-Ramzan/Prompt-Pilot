@@ -37,6 +37,8 @@ PROVIDER_PRESETS = {
     "openrouter": {"name": "OpenRouter", "base_url": "https://openrouter.ai/api/v1"},
     "google": {"name": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta"},
     "groq": {"name": "Groq", "base_url": "https://api.groq.com/openai/v1"},
+    # Any OpenAI-compatible service the user types in. Its prices cannot be verified.
+    "custom": {"name": "Custom provider", "base_url": ""},
 }
 MAX_BODY_BYTES = 3_500_000
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -64,6 +66,7 @@ _key_lock = threading.Lock()
 _env_openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
 _provider_keys = {"openrouter": _env_openrouter_key} if _env_openrouter_key else {}
 _provider_config = {"provider": "openrouter", "base_url": "https://openrouter.ai/api/v1"}
+_custom = {"base_url": "", "model": ""}  # Custom provider address and optional model name, memory only.
 _model_cache: dict[str, dict] = {}
 _model_cache_updated = 0.0
 # Gemini and Groq model lists, keyed by provider and a hash of the key (never the key itself),
@@ -386,12 +389,40 @@ def list_google_models(api_key: str) -> list[dict]:
     return sorted(models, key=lambda item: item["id"] != GEMINI_DEFAULT_TEXT_MODEL)
 
 
+def provider_base_url(provider: str) -> str:
+    return _custom["base_url"] if provider == "custom" else PROVIDER_PRESETS[provider]["base_url"]
+
+
+def clean_custom_url(value: object) -> str:
+    """Return a normalized https base URL for a custom provider, or raise ValueError."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Enter the provider's API base URL, for example https://api.example.com/v1.")
+    url = value.strip().rstrip("/")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or len(url) > 300:
+        raise ValueError("The base URL must start with https:// and contain no password, query, or fragment.")
+    if not is_public_web_url(url):
+        raise ValueError("That address is not a public web address, or it could not be found.")
+    return url
+
+
+def list_custom_models(api_key: str) -> list[dict]:
+    if _custom["model"]:
+        return [{"id": _custom["model"], "name": _custom["model"], "reasoning_supported": False, "top_p_supported": False, "top_k_supported": False, "context_window": None, "vision_supported": None}]
+    payload = request_provider_json(_custom["base_url"] + "/models", "custom", api_key)
+    return [
+        {"id": item["id"], "name": item.get("name") or item["id"], "reasoning_supported": False, "top_p_supported": False, "top_k_supported": False, "context_window": item.get("context_length") or item.get("context_window"), "vision_supported": None}
+        for item in payload.get("data", [])
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    ]
+
+
 def provider_connection(provider: str | None = None) -> tuple[dict, str]:
     with _key_lock:
         if provider is None:
             config = dict(_provider_config)
         else:
-            config = {"provider": provider, "base_url": PROVIDER_PRESETS[provider]["base_url"]}
+            config = {"provider": provider, "base_url": provider_base_url(provider)}
         return config, _provider_keys.get(config["provider"], "")
 
 
@@ -402,6 +433,8 @@ def list_models(force_refresh: bool = False, connection: tuple[dict, str] | None
         return []
     if provider == "openrouter":
         return list_free_models(force_refresh)
+    if provider == "custom":
+        return list_custom_models(api_key)  # Not cached: the address can change between connections.
     cache_key = (provider, hashlib.sha256(api_key.encode("utf-8")).hexdigest())
     cached = _provider_model_cache.get(cache_key)
     if cached and not force_refresh and time.monotonic() - cached[0] < PROVIDER_MODEL_TTL:
@@ -1081,9 +1114,24 @@ class Handler(BaseHTTPRequestHandler):
             if provider in FREE_PROJECT_PROVIDERS and body.get("free_project_confirmed") is not True:
                 self.send_json(400, {"error": "Confirm that the key belongs to a free project or organization with billing disabled."})
                 return
+            if provider == "custom":
+                if body.get("custom_risk_confirmed") is not True:
+                    self.send_json(400, {"error": "Confirm that you understand this provider may charge you."})
+                    return
+                try:
+                    custom_url = clean_custom_url(body.get("base_url"))
+                except ValueError as error:
+                    self.send_json(400, {"error": str(error)})
+                    return
+                custom_model = body.get("model", "")
+                if not isinstance(custom_model, str) or len(custom_model.strip()) > 180:
+                    self.send_json(400, {"error": "The model name is too long."})
+                    return
+                with _key_lock:
+                    _custom["base_url"], _custom["model"] = custom_url, custom_model.strip()
             with _key_lock:
                 _provider_keys[provider] = api_key.strip()
-                _provider_config = {"provider": provider, "base_url": PROVIDER_PRESETS[provider]["base_url"]}
+                _provider_config = {"provider": provider, "base_url": provider_base_url(provider)}
                 _model_cache = {}
                 _model_cache_updated = 0.0
             self.send_json(200, {"saved": True, "key_configured": True, "provider": provider, "storage": "memory"})
@@ -1098,7 +1146,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not _provider_keys.get(provider):
                     self.send_json(400, {"error": "Connect this provider’s API key first."})
                     return
-                _provider_config = {"provider": provider, "base_url": PROVIDER_PRESETS[provider]["base_url"]}
+                _provider_config = {"provider": provider, "base_url": provider_base_url(provider)}
                 _model_cache = {}
                 _model_cache_updated = 0.0
             self.send_json(200, {"provider": provider, "key_configured": True})

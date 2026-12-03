@@ -628,7 +628,8 @@ h1 em {
   font-size: 12px;
   outline: 0;
 }
-.setting-field input[type=url] {
+.setting-field input[type=url],
+.custom-provider-fields .setting-field input {
   width: 100%;
   min-height: 37px;
   border: 1px solid #dfe5dd;
@@ -640,7 +641,8 @@ h1 em {
   font-size: 12px;
   outline: 0;
 }
-.setting-field input[type=url]:focus {
+.setting-field input[type=url]:focus,
+.custom-provider-fields .setting-field input:focus {
   border-color: #8eaf8d;
 }
 .setting-field select:focus,
@@ -3540,3 +3542,5 @@ html[data-theme] .send-button.is-stop:hover {
   font-size: 12px;
   font-style: italic;
 }
+
+.custom-provider-fields:not(.hidden) { display: grid; gap: 10px; margin-bottom: 10px; }

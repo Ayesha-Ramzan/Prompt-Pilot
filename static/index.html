@@ -134,8 +134,13 @@
         <section class="settings-pane" aria-labelledby="connection-title">
         <h3 id="connection-title">Provider connection</h3>
         <p>Keys stay in memory until the server stops.</p>
-        <div class="setting-field provider-field"><label for="provider-select">API provider</label><select id="provider-select"><option value="openrouter">OpenRouter · free models</option><option value="google">Google Gemini · free tier</option><option value="groq">Groq · free plan</option></select><small id="provider-help">Only providers with supported free text models are listed.</small></div>
+        <div class="setting-field provider-field"><label for="provider-select">API provider</label><select id="provider-select"><option value="openrouter">OpenRouter · free models</option><option value="google">Google Gemini · free tier</option><option value="groq">Groq · free plan</option><option value="custom">Other · my own provider</option></select><small id="provider-help">Only providers with supported free text models are listed.</small></div>
         
+        <div class="custom-provider-fields hidden" id="custom-provider-fields">
+          <div class="setting-field"><label for="custom-base-url">API base URL</label><input id="custom-base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false"><small>Any OpenAI-compatible service that offers <code>/chat/completions</code>. Must start with https://.</small></div>
+          <div class="setting-field"><label for="custom-model">Model name (optional)</label><input id="custom-model" placeholder="Leave empty to load the provider’s model list" autocomplete="off" spellcheck="false"></div>
+          <label class="free-project-check" for="custom-risk-confirm"><input type="checkbox" id="custom-risk-confirm"> I understand PromptPilot cannot check this provider’s prices, so requests may be charged to my account.</label>
+        </div>
         <label class="key-label" for="api-key" id="api-key-label">OpenRouter API key</label><div class="key-input-wrap"><input id="api-key" type="password" placeholder="sk-or-v1-…" autocomplete="off"><button type="button" id="toggle-key">Show</button></div>
         <label class="free-project-check hidden" for="free-project-confirm" id="free-project-check"><input type="checkbox" id="free-project-confirm"> My API key belongs to a free account with billing disabled.</label>
         <div class="modal-actions"><span id="key-state" role="status" aria-live="polite">Key is not connected</span><button type="button" class="primary-button" id="save-key">Connect provider <span>↗</span></button></div>
